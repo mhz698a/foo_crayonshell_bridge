@@ -21,7 +21,7 @@ bool create_temp_file(std::array<wchar_t, MAX_PATH>& file_path) {
     std::array<wchar_t, MAX_PATH> temp_path{};
     const DWORD length = ::GetTempPathW(
         static_cast<DWORD>(temp_path.size()), temp_path.data());
-    if (length == 0 || length >= temp_path.size()) {
+    if (length == 0 || length >= static_cast<DWORD>(temp_path.size())) {
         expect(false, "GetTempPathW must return a usable path");
         return false;
     }
@@ -51,8 +51,8 @@ void test_existing_file_returns_stable_volume_guid() {
     expect(first.success, "local temporary file must expose a volume GUID");
     expect(first.win32_error == ERROR_SUCCESS,
            "successful volume query must report ERROR_SUCCESS");
-    expect(!first.volume_identity.empty(),
-           "successful volume query must return a nonempty GUID");
+    expect(first.volume_identity.size() == 36,
+           "successful volume query must return a canonical GUID");
     expect(first.volume_identity == second.volume_identity,
            "the same file must produce a stable volume identity");
     expect(first.volume_identity.find_first_not_of("0123456789abcdef-") == std::string::npos,
