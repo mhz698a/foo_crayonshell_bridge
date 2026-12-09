@@ -6,7 +6,7 @@ The component exposes a narrow, versioned JSON API through an HTTP/1.1 service b
 
 The service remains inside the foobar2000 process. The initquit::on_init() callback creates the controller and schedules job-worker and HTTP-service startup on an owned startup thread. Winsock startup, socket binding, token generation, and worker/listener thread creation do not run inside the UI-thread initialization callback. Shutdown prevents new API work, joins any in-progress startup operation, stops HTTP handlers, and then joins the filesystem job workers. No detached threads are used.
 
-No arbitrary filesystem paths are accepted from the frontend. Playlist coordinates are resolved by foobar2000 and the physical path is copied internally; only the copied path is used for Windows attribute access.
+No arbitrary filesystem paths are accepted from the frontend. Playlist coordinates are resolved by foobar2000 and the physical path is copied internally; only the copied path is used for Windows attribute access. The volume identity endpoint applies the same resolution boundary and returns only the stable Windows volume GUID.
 
 ## Filesystem timestamp layer
 
@@ -37,6 +37,7 @@ The parser dependency is pinned to nodejs/llhttp release v9.4.4, commit prefix 8
 
 - GET /api/v1/system/health: protocol/component version, uptime and implemented capability flags.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps: resolve a playlist item through the SDK and return its filesystem size and timestamps.
+- GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/volume: resolve a playlist item and return only its Windows volume GUID.
 
 The HTTP worker asks foobar2000's main-thread callback queue to resolve playlist coordinates. That callback performs only SDK work and copies the physical path; it never opens the file. The worker then calls the Windows file-attribute helper outside the UI thread. The route never returns a physical path or database internals.
 
