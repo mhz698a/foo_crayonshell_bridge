@@ -10,6 +10,7 @@ The current feature branch contains:
 - A strict incremental llhttp-based request parser.
 - GET /api/v1/system/health.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps.
+- GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/volume for a Windows volume GUID resolved from an existing playlist row.
 - PATCH /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps for Windows creation, last-access and last-write times.
 - Asynchronous timestamp jobs with bounded workers/queue, opaque job IDs, status polling and queued-only cancellation.
 - File size in bytes read from Windows `FileStandardInfo`, independently of foobar2000 Title Formatting.
@@ -17,7 +18,7 @@ The current feature branch contains:
 - Readback of actual timestamp values after writes.
 - x86 and x64 build/test/package automation.
 
-The component does not accept arbitrary filesystem paths from JavaScript. It resolves a playlist row through foobar2000's SDK main-thread callback queue, captures the physical path internally, and performs Windows file-attribute operations on owned worker threads.
+The component does not accept arbitrary filesystem paths from JavaScript. It resolves a playlist row through foobar2000's SDK main-thread callback queue, captures the physical path internally, and performs Windows file-attribute operations on owned worker threads. The volume endpoint returns only the opaque Windows volume GUID so the frontend can reject cross-volume moves without learning the path or relying on drive letters.
 
 ## Current limitations
 
