@@ -71,6 +71,38 @@ inline bool is_lower_hex_job_id(std::string_view value) noexcept {
     return true;
 }
 
+// Uses the same stable playlist/item coordinates as timestamp reads, but
+// returns only a volume GUID. Query strings and extra path segments are rejected.
+[[nodiscard]] inline bool parse_playlist_volume_route(
+    std::string_view target,
+    PlaylistTimestampRoute& output) noexcept {
+    constexpr std::string_view prefix = "/api/v1/playlists/";
+    constexpr std::string_view item_separator = "/items/";
+    constexpr std::string_view suffix = "/volume";
+
+    if (!target.starts_with(prefix)) return false;
+    target.remove_prefix(prefix.size());
+
+    const auto marker = target.find(item_separator);
+    if (marker == std::string_view::npos) return false;
+
+    const auto playlist_text = target.substr(0, marker);
+    target.remove_prefix(marker + item_separator.size());
+
+    if (!target.ends_with(suffix)) return false;
+    target.remove_suffix(suffix.size());
+    if (target.find('/') != std::string_view::npos) return false;
+
+    PlaylistTimestampRoute parsed{};
+    if (!detail::parse_route_index(playlist_text, parsed.playlist_index) ||
+        !detail::parse_route_index(target, parsed.item_index)) {
+        return false;
+    }
+
+    output = parsed;
+    return true;
+}
+
 [[nodiscard]] inline bool parse_timestamp_job_route(
     std::string_view target,
     std::string_view& job_id) noexcept {
