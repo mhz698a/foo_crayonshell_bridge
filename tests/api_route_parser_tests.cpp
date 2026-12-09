@@ -33,6 +33,28 @@ void test_playlist_timestamp_routes() {
     }
 }
 
+void test_playlist_volume_routes() {
+    craybridge::api::PlaylistTimestampRoute route{};
+    expect(craybridge::api::parse_playlist_volume_route(
+               "/api/v1/playlists/3/items/12/volume", route),
+           "canonical playlist volume route must parse");
+    expect(route.playlist_index == 3 && route.item_index == 12,
+           "volume route indices must be retained");
+
+    const std::string_view invalid[] = {
+        "/api/v1/playlists/3/items/12/volume?x=1",
+        "/api/v1/playlists/-1/items/12/volume",
+        "/api/v1/playlists/3/items/-1/volume",
+        "/api/v1/playlists/3/items/12/volume/extra",
+        "/api/v1/playlists/3/items/12/timestamps",
+        "/api/v1/playlists/3/items/999999999999999999999999/volume"
+    };
+    for (const auto value : invalid) {
+        expect(!craybridge::api::parse_playlist_volume_route(value, route),
+               "noncanonical volume route must fail");
+    }
+}
+
 void test_job_routes() {
     std::string_view id;
     expect(craybridge::api::parse_timestamp_job_route(
@@ -59,6 +81,7 @@ void test_job_routes() {
 
 int run_api_route_parser_tests() {
     test_playlist_timestamp_routes();
+    test_playlist_volume_routes();
     test_job_routes();
 
     if (g_failures != 0) {
