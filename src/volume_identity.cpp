@@ -42,23 +42,30 @@ IdentityResult query_volume_identity(std::wstring_view native_path) noexcept {
 
         const auto guid = name.substr(
             prefix.size(), name.size() - prefix.size() - suffix.size());
+        if (guid.size() != 36) {
+            result.win32_error = ERROR_INVALID_DATA;
+            return result;
+        }
+
         result.volume_identity.reserve(guid.size());
-        for (wchar_t ch : guid) {
-            if (ch > 0x7f) {
+        for (std::size_t index = 0; index < guid.size(); ++index) {
+            const wchar_t ch = guid[index];
+            const bool separator = index == 8 || index == 13
+                || index == 18 || index == 23;
+            const bool hexadecimal = (ch >= L'0' && ch <= L'9')
+                || (ch >= L'a' && ch <= L'f')
+                || (ch >= L'A' && ch <= L'F');
+            if ((separator && ch != L'-') || (!separator && !hexadecimal)) {
                 result.volume_identity.clear();
-                result.win32_error = ERROR_NOT_SUPPORTED;
+                result.win32_error = ERROR_INVALID_DATA;
                 return result;
             }
+
             char value = static_cast<char>(ch);
             if (value >= 'A' && value <= 'Z') {
                 value = static_cast<char>(value - 'A' + 'a');
             }
             result.volume_identity.push_back(value);
-        }
-
-        if (result.volume_identity.empty()) {
-            result.win32_error = ERROR_NOT_SUPPORTED;
-            return result;
         }
 
         result.success = true;
