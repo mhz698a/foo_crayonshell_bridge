@@ -13,6 +13,7 @@
 #include "file_creation_time.h"
 #include "playlist_item_creation_time.h"
 #include "timestamp_update_json.h"
+#include "volume_identity.h"
 #include "version.h"
 
 #include <Windows.h>
@@ -422,6 +423,9 @@ http::HttpResponse ApiController::handle(
         PlaylistTimestampRoute playlist_route{};
         const bool is_playlist_route =
             parse_playlist_timestamp_route(request.target, playlist_route);
+        PlaylistTimestampRoute volume_route{};
+        const bool is_volume_route =
+            parse_playlist_volume_route(request.target, volume_route);
 
         std::string_view job_id;
         const bool is_job_route =
@@ -431,6 +435,12 @@ http::HttpResponse ApiController::handle(
             return read_playlist_timestamps(
                 playlist_route.playlist_index,
                 playlist_route.item_index);
+        }
+
+        if (request.method == "GET" && is_volume_route) {
+            return read_playlist_volume_identity(
+                volume_route.playlist_index,
+                volume_route.item_index);
         }
 
         if (request.method == "PATCH" && is_playlist_route) {
@@ -448,7 +458,7 @@ http::HttpResponse ApiController::handle(
             return cancel_timestamp_job(job_id);
         }
 
-        if (is_playlist_route || is_job_route) {
+        if (is_playlist_route || is_volume_route || is_job_route) {
             return error_response(
                 405, "METHOD_NOT_ALLOWED",
                 "The HTTP method is not supported for this endpoint.");
@@ -485,7 +495,8 @@ http::HttpResponse ApiController::health() const {
         "\"writeLastWriteTime\":true,"
         "\"readChangeTime\":true,"
         "\"writeChangeTime\":false,"
-        "\"metadbRefresh\":false"
+        "\"metadbRefresh\":false,"
+        "\"readPhysicalVolumeIdentity\":true"
         "}}}";
 
     return {200, std::move(body)};
@@ -536,6 +547,57 @@ http::HttpResponse ApiController::read_playlist_timestamps(
                             timestamps.timestamps.change_time, false);
     body += "}}}";
 
+    return {200, std::move(body)};
+}
+
+http::HttpResponse ApiController::read_playlist_volume_identity(
+    std::uint64_t playlist_index,
+    std::uint64_t item_index) const {
+    const auto resolved = resolve_playlist_item_on_main_thread(
+        playlist_index, item_index);
+
+    if (resolved.state != ResolveDispatchState::Completed) {
+        return resolve_error_response(resolved);
+    }
+    if (!resolved.item.success) {
+        return resolve_error_response(resolved);
+    }
+
+    const auto identity = volume::query_volume_identity(
+        resolved.item.physical_path);
+    if (!identity.success) {
+        unsigned int status = 422;
+        std::string_view code = "VOLUME_IDENTITY_UNAVAILABLE";
+        std::string_view message =
+            "Windows could not provide a stable volume GUID for this playlist item. Moves are not safe.";
+
+        if (identity.win32_error == ERROR_FILE_NOT_FOUND ||
+            identity.win32_error == ERROR_PATH_NOT_FOUND) {
+            status = 404;
+            code = "FILE_NOT_FOUND";
+            message = "The media file referenced by the playlist item was not found.";
+        } else if (identity.win32_error == ERROR_ACCESS_DENIED) {
+            status = 403;
+            code = "FILE_ACCESS_DENIED";
+            message = "Windows denied access to the media file's volume information.";
+        }
+
+        std::string body =
+            "{\"success\":false,\"error\":{\"code\":\"" +
+            std::string(code) + "\",\"message\":\"" +
+            std::string(message) + "\",\"win32Error\":";
+        body += std::to_string(identity.win32_error);
+        body += "}}";
+        return {status, std::move(body)};
+    }
+
+    // Only an opaque volume GUID leaves the Bridge. The physical file path
+    // remains inside the native component and is never serialized.
+    std::string body =
+        "{\"success\":true,\"data\":{\"playlistIndex\":" +
+        std::to_string(playlist_index) +
+        ",\"itemIndex\":" + std::to_string(item_index) +
+        ",\"volumeIdentity\":\"" + identity.volume_identity + "\"}}";
     return {200, std::move(body)};
 }
 
