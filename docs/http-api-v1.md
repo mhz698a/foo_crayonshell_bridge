@@ -40,7 +40,7 @@ Returns protocol/component version, service uptime and implemented capability fl
       "success": true,
       "data": {
         "protocolVersion": 1,
-        "componentVersion": "0.1.1",
+        "componentVersion": "0.1.3",
         "uptimeMs": 12000,
         "capabilities": {
           "readFileSize": true,
@@ -52,12 +52,32 @@ Returns protocol/component version, service uptime and implemented capability fl
           "writeLastWriteTime": true,
           "readChangeTime": true,
           "writeChangeTime": false,
-          "metadbRefresh": false
+          "metadbRefresh": false,
+          "readPhysicalVolumeIdentity": true
         }
       }
     }
 
 The write flags describe the API's implemented capability. An individual filesystem write can still fail because of permissions, sharing mode, media removal or filesystem limitations.
+
+## GET /playlists/{playlistIndex}/items/{itemIndex}/volume
+
+Returns the Windows volume GUID for an existing playlist item:
+
+    {
+      "success": true,
+      "data": {
+        "playlistIndex": 0,
+        "itemIndex": 4,
+        "volumeIdentity": "a1b2c3d4-e5f6-7890-abcd-ef0123456789"
+      }
+    }
+
+The route accepts only playlist and item indices. The Bridge resolves the item through foobar2000's main-thread SDK callback queue, then calls the Windows volume-path and volume-name APIs internally. Only the lower-case volume GUID is returned; neither the physical path nor its mount point is serialized.
+
+The GUID identifies the filesystem volume, not a drive letter or mount-point name. Different drive letters or mount points for the same volume produce the same identity. Providers that cannot supply a stable volume GUID are rejected with 422 VOLUME_IDENTITY_UNAVAILABLE. Callers must treat that response as unsafe to move; they must not fall back to comparing drive letters.
+
+The endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to compare the volume identities of the source and destination playlist items before moving a file.
 
 ## GET /playlists/{playlistIndex}/items/{itemIndex}/timestamps
 
@@ -65,7 +85,7 @@ Accepts non-negative decimal playlist and item indices. The route resolves the r
 
 The response returns the file size in bytes as `fileSizeBytes`, plus creationTime, lastAccessTime, lastWriteTime and Windows changeTime as Unix milliseconds. The preferred read uses `GetFileInformationByHandleEx(FileBasicInfo)` and `FileStandardInfo`; where those structures are unavailable, the component falls back to `GetFileInformationByHandle` and preserves the file size and the three standard timestamps. In fallback mode ChangeTime is unavailable rather than being substituted with another date. File size is never derived from Title Formatting. The first three fields are writable. changeTime is read-only.
 
-The HTTP worker asks foobar2000's main-thread callback queue to resolve playlist coordinates. That callback uses `filesystem::g_get_native_path()` to convert foobar2000's canonical location into a native Windows path. Items without a native path (such as streams and virtual locations) are rejected with `422 ITEM_HAS_NO_NATIVE_PATH`; their foobar2000 URI is never passed to `CreateFileW`. Windows file-attribute I/O runs outside the UI thread. The physical path is never returned.
+The HTTP worker asks foobar2000's main-thread callback queue to resolve playlist coordinates. That callback uses `filesystem::g_get_native_path()` to convert foobar2000's canonical location into a native Windows path. Items without a native path (such as streams and virtual locations) are rejected with `422 ITEM_HAS_NO_NATIVE_PATH`; their foobar2000 URI is never passed to `CreateFileW`. Windows file-attribute I/O runs outside the UI thread. The physical path is never returned by the playlist metadata endpoints.
 
 ## PATCH /playlists/{playlistIndex}/items/{itemIndex}/timestamps
 
