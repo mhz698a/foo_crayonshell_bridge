@@ -182,6 +182,12 @@ void test_missing_tag_and_unsupported_versions() {
            "ID3v2.2 must be reported as unsupported for CHAP/CTOC");
 }
 
+void test_reserved_tag_header_flags_are_rejected() {
+    const auto result = craybridge::id3::parse_id3v2_tag(make_tag(4, 0x01, {}));
+    expect(result.status == craybridge::id3::ChapterReadStatus::MalformedTag,
+           "reserved ID3v2.4 header flag bits must be rejected");
+}
+
 void test_global_unsynchronisation_is_not_guessed() {
     const auto result = craybridge::id3::parse_id3v2_tag(make_tag(4, 0x80, {}));
     expect(result.status
@@ -218,6 +224,7 @@ int run_mp3_id3_chapters_tests() {
     test_tag_without_chapters_is_distinguished();
     test_missing_tag_and_unsupported_versions();
     test_global_unsynchronisation_is_not_guessed();
+    test_reserved_tag_header_flags_are_rejected();
     test_malformed_chapter_and_frame_sizes_are_rejected();
 
     if (g_failures != 0) {
