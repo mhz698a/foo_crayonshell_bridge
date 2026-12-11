@@ -42,8 +42,29 @@ void append_frame(Bytes& output, const char* id,
 }
 
 Bytes make_text_frame(const std::string& text, std::uint8_t version) {
-    Bytes body{version == 4 ? std::uint8_t{3} : std::uint8_t{0}};
-    body.insert(body.end(), text.begin(), text.end());
+    if (version == 4) {
+        Bytes body{3};
+        body.insert(body.end(), text.begin(), text.end());
+        return body;
+    }
+
+    const int required = ::MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+        static_cast<int>(text.size()), nullptr, 0);
+    if (required <= 0) return {};
+    std::wstring wide(static_cast<std::size_t>(required), L'\\0');
+    if (::MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+            static_cast<int>(text.size()), wide.data(), required) <= 0) {
+        return {};
+    }
+
+    Bytes body{1, 0xff, 0xfe};
+    for (const wchar_t value : wide) {
+        const auto unit = static_cast<std::uint16_t>(value);
+        body.push_back(static_cast<std::uint8_t>(unit & 0xffU));
+        body.push_back(static_cast<std::uint8_t>((unit >> 8U) & 0xffU));
+    }
     return body;
 }
 
