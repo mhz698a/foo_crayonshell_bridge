@@ -14,6 +14,7 @@
 #include "playlist_item_creation_time.h"
 #include "timestamp_update_json.h"
 #include "volume_identity.h"
+#include "mp3_id3_chapters.h"
 #include "version.h"
 
 #include <Windows.h>
@@ -320,6 +321,80 @@ bool header_name_equals(std::string_view left,
     return true;
 }
 
+std::string json_quote(std::string_view value) {
+    std::string output;
+    output.reserve(value.size() + 2);
+    output.push_back('"');
+    constexpr char hex[] = "0123456789abcdef";
+    for (const unsigned char ch : value) {
+        switch (ch) {
+        case '"': output += "\\\""; break;
+        case '\\': output += "\\\\"; break;
+        case '\b': output += "\\b"; break;
+        case '\f': output += "\\f"; break;
+        case '\n': output += "\\n"; break;
+        case '\r': output += "\\r"; break;
+        case '\t': output += "\\t"; break;
+        default:
+            if (ch < 0x20U) {
+                output += "\\u00";
+                output.push_back(hex[(ch >> 4U) & 0x0fU]);
+                output.push_back(hex[ch & 0x0fU]);
+            } else {
+                output.push_back(static_cast<char>(ch));
+            }
+            break;
+        }
+    }
+    output.push_back('"');
+    return output;
+}
+
+std::string optional_u32_json(
+    const std::optional<std::uint32_t>& value) {
+    return value.has_value() ? std::to_string(*value) : "null";
+}
+
+bool is_mp3_path(const std::wstring& path) noexcept {
+    const auto separator = path.find_last_of(L"\\/");
+    const auto dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos ||
+        (separator != std::wstring::npos && dot < separator)) {
+        return false;
+    }
+    const auto extension = path.substr(dot);
+    return extension.size() == 4
+        && extension[0] == L'.'
+        && (extension[1] == L'm' || extension[1] == L'M')
+        && (extension[2] == L'p' || extension[2] == L'P')
+        && extension[3] == L'3';
+}
+
+http::HttpResponse mp3_read_file_error(const id3::ChapterReadResult& result) {
+    unsigned int status = 500;
+    std::string_view code = "MP3_CHAPTER_READ_FAILED";
+    std::string_view message = "Windows could not read the MP3 ID3v2 chapter tag.";
+
+    if (result.win32_error == ERROR_FILE_NOT_FOUND ||
+        result.win32_error == ERROR_PATH_NOT_FOUND) {
+        status = 404;
+        code = "FILE_NOT_FOUND";
+        message = "The selected MP3 file no longer exists.";
+    } else if (result.win32_error == ERROR_ACCESS_DENIED ||
+               result.win32_error == ERROR_SHARING_VIOLATION) {
+        status = 403;
+        code = "FILE_ACCESS_DENIED";
+        message = "Windows denied read access to the selected MP3 file.";
+    }
+
+    std::string body =
+        "{\"success\":false,\"error\":{\"code\":"
+        + json_quote(code) + ",\"message\":"
+        + json_quote(message) + ",\"win32Error\":"
+        + std::to_string(result.win32_error) + "}}";
+    return {status, std::move(body)};
+}
+
 bool has_json_content_type(const http::Request& request) noexcept {
     const http::Header* content_type = nullptr;
     for (const auto& header : request.headers) {
@@ -426,6 +501,9 @@ http::HttpResponse ApiController::handle(
         PlaylistTimestampRoute volume_route{};
         const bool is_volume_route =
             parse_playlist_volume_route(request.target, volume_route);
+        PlaylistTimestampRoute chapter_route{};
+        const bool is_chapter_route =
+            parse_playlist_chapters_route(request.target, chapter_route);
 
         std::string_view job_id;
         const bool is_job_route =
@@ -443,6 +521,12 @@ http::HttpResponse ApiController::handle(
                 volume_route.item_index);
         }
 
+        if (request.method == "GET" && is_chapter_route) {
+            return read_playlist_chapters(
+                chapter_route.playlist_index,
+                chapter_route.item_index);
+        }
+
         if (request.method == "PATCH" && is_playlist_route) {
             return schedule_playlist_timestamp_write(
                 request,
@@ -458,7 +542,7 @@ http::HttpResponse ApiController::handle(
             return cancel_timestamp_job(job_id);
         }
 
-        if (is_playlist_route || is_volume_route || is_job_route) {
+        if (is_playlist_route || is_volume_route || is_chapter_route || is_job_route) {
             return error_response(
                 405, "METHOD_NOT_ALLOWED",
                 "The HTTP method is not supported for this endpoint.");
@@ -496,7 +580,8 @@ http::HttpResponse ApiController::health() const {
         "\"readChangeTime\":true,"
         "\"writeChangeTime\":false,"
         "\"metadbRefresh\":false,"
-        "\"readPhysicalVolumeIdentity\":true"
+        "\"readPhysicalVolumeIdentity\":true,"
+        "\"readMp3Id3Chapters\":true"
         "}}}";
 
     return {200, std::move(body)};
@@ -598,6 +683,96 @@ http::HttpResponse ApiController::read_playlist_volume_identity(
         std::to_string(playlist_index) +
         ",\"itemIndex\":" + std::to_string(item_index) +
         ",\"volumeIdentity\":\"" + identity.volume_identity + "\"}}";
+    return {200, std::move(body)};
+}
+
+http::HttpResponse ApiController::read_playlist_chapters(
+    std::uint64_t playlist_index,
+    std::uint64_t item_index) const {
+    const auto resolved = resolve_playlist_item_on_main_thread(
+        playlist_index, item_index);
+
+    if (resolved.state != ResolveDispatchState::Completed) {
+        return resolve_error_response(resolved);
+    }
+    if (!resolved.item.success) {
+        return resolve_error_response(resolved);
+    }
+    if (!is_mp3_path(resolved.item.physical_path)) {
+        return error_response(
+            422, "UNSUPPORTED_MEDIA_TYPE",
+            "ID3v2 CHAP/CTOC inspection is available only for local MP3 playlist items.");
+    }
+
+    // The physical path is resolved by foobar2000 and remains native-only.
+    // The reader opens only the leading ID3v2 tag (maximum 16 MiB), never the
+    // MPEG audio payload. No caller-supplied path is accepted by this route.
+    const auto chapters = id3::read_mp3_chapters(resolved.item.physical_path);
+    if (chapters.status == id3::ChapterReadStatus::FileOpenFailed ||
+        chapters.status == id3::ChapterReadStatus::FileReadFailed) {
+        return mp3_read_file_error(chapters);
+    }
+
+    std::string body =
+        "{\"success\":true,\"data\":{\"playlistIndex\":";
+    body += std::to_string(playlist_index);
+    body += ",\"itemIndex\":";
+    body += std::to_string(item_index);
+    body += ",\"format\":\"mp3\",\"status\":";
+    body += json_quote(id3::chapter_read_status_name(chapters.status));
+    body += ",\"id3MajorVersion\":";
+    body += chapters.major_version == 0
+        ? "null" : std::to_string(chapters.major_version);
+    body += ",\"tagSizeBytes\":";
+    body += std::to_string(chapters.tag_size_bytes);
+    body += ",\"maximumTagSizeBytes\":";
+    body += std::to_string(id3::kMaximumId3v2TagBytes);
+    body += ",\"truncated\":";
+    body += chapters.truncated ? "true" : "false";
+
+    body += ",\"chapters\":[";
+    for (std::size_t index = 0; index < chapters.chapters.size(); ++index) {
+        if (index != 0) body += ",";
+        const auto& chapter = chapters.chapters[index];
+        body += "{\"elementId\":";
+        body += json_quote(chapter.element_id);
+        body += ",\"startTimeMs\":";
+        body += std::to_string(chapter.start_time_ms);
+        body += ",\"endTimeMs\":";
+        body += std::to_string(chapter.end_time_ms);
+        body += ",\"startOffsetBytes\":";
+        body += optional_u32_json(chapter.start_offset_bytes);
+        body += ",\"endOffsetBytes\":";
+        body += optional_u32_json(chapter.end_offset_bytes);
+        body += ",\"title\":";
+        body += json_quote(chapter.title);
+        body += ",\"description\":";
+        body += json_quote(chapter.description);
+        body += "}";
+    }
+    body += "],\"tablesOfContents\":[";
+
+    for (std::size_t index = 0; index < chapters.tables_of_contents.size(); ++index) {
+        if (index != 0) body += ",";
+        const auto& toc = chapters.tables_of_contents[index];
+        body += "{\"elementId\":";
+        body += json_quote(toc.element_id);
+        body += ",\"topLevel\":";
+        body += toc.top_level ? "true" : "false";
+        body += ",\"ordered\":";
+        body += toc.ordered ? "true" : "false";
+        body += ",\"title\":";
+        body += json_quote(toc.title);
+        body += ",\"description\":";
+        body += json_quote(toc.description);
+        body += ",\"childElementIds\":[";
+        for (std::size_t child = 0; child < toc.child_element_ids.size(); ++child) {
+            if (child != 0) body += ",";
+            body += json_quote(toc.child_element_ids[child]);
+        }
+        body += "]}";
+    }
+    body += "]}}";
     return {200, std::move(body)};
 }
 
