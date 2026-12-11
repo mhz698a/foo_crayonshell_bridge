@@ -330,7 +330,7 @@ bool parse_toc_frame(std::span<const std::uint8_t> bytes,
     output.top_level = (flags & 0x02U) != 0;
     output.ordered = (flags & 0x01U) != 0;
 
-    if (entry_count == 0 || entry_count > 128) return false;
+    // The on-disk field is one byte, so all values from 0 to 255 are valid.
     output.child_element_ids.reserve(entry_count);
     for (std::uint8_t index = 0; index < entry_count; ++index) {
         std::string child;
@@ -402,6 +402,13 @@ ChapterReadResult parse_id3v2_tag(
     result.tag_size_bytes = declared_tag_size;
 
     const std::uint8_t header_flags = tag_bytes[5];
+    const std::uint8_t reserved_flags = result.major_version == 3
+        ? 0x1fU
+        : 0x0fU;
+    if ((header_flags & reserved_flags) != 0) {
+        result.status = ChapterReadStatus::MalformedTag;
+        return result;
+    }
     if ((header_flags & 0x80U) != 0) {
         // v2.3 applies unsynchronisation to the complete tag. v2.4 can mark
         // every frame unsynchronised. This reader does not guess frame
