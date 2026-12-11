@@ -98,17 +98,21 @@ Bytes make_tag(std::uint8_t version, std::uint8_t flags,
     Bytes tag{'I', 'D', '3', version, 0, flags};
     append_synchsafe(tag, static_cast<std::uint32_t>(frames.size()));
     tag.insert(tag.end(), frames.begin(), frames.end());
+    if (version == 4 && (flags & 0x10U) != 0) {
+        tag.insert(tag.end(), {'3', 'D', 'I', version, 0, flags});
+        append_synchsafe(tag, static_cast<std::uint32_t>(frames.size()));
+    }
     return tag;
 }
 
-Bytes make_chapter_tag(std::uint8_t version) {
+Bytes make_chapter_tag(std::uint8_t version, std::uint8_t tag_flags = 0) {
     Bytes frames;
     append_frame(frames, "CHAP",
         make_chapter_frame("ch1", 0, 60000, "Introducción", version), version);
     append_frame(frames, "CHAP",
         make_chapter_frame("ch2", 60000, 120000, "Capítulo dos", version), version);
     append_frame(frames, "CTOC", make_toc_frame(version), version);
-    return make_tag(version, 0, frames);
+    return make_tag(version, tag_flags, frames);
 }
 
 void test_id3v24_chapters_and_ordered_toc() {
@@ -138,6 +142,20 @@ void test_id3v24_chapters_and_ordered_toc() {
            "CTOC child order must be retained independently of CHAP frame order");
     expect(result.tables_of_contents[0].title == "Contents",
            "CTOC TIT2 title must decode");
+}
+
+void test_id3v24_footer_is_excluded_from_declared_tag_size() {
+    auto tag = make_chapter_tag(4, 0x10);
+    const auto result = craybridge::id3::parse_id3v2_tag(tag);
+    expect(result.status == craybridge::id3::ChapterReadStatus::Success,
+           "ID3v2.4 tag footer must be accepted outside declared tag size");
+    expect(result.chapters.size() == 2,
+           "chapters preceding a footer must remain readable");
+
+    tag.back() ^= 0x01U;
+    const auto malformed = craybridge::id3::parse_id3v2_tag(tag);
+    expect(malformed.status == craybridge::id3::ChapterReadStatus::MalformedTag,
+           "footer size bytes must match the tag header");
 }
 
 void test_id3v23_chapters() {
@@ -219,6 +237,7 @@ void test_malformed_chapter_and_frame_sizes_are_rejected() {
 
 int run_mp3_id3_chapters_tests() {
     test_id3v24_chapters_and_ordered_toc();
+    test_id3v24_footer_is_excluded_from_declared_tag_size();
     test_id3v23_chapters();
     test_unknown_frames_are_skipped();
     test_tag_without_chapters_is_distinguished();
