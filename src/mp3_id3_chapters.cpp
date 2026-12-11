@@ -393,15 +393,23 @@ ChapterReadResult parse_id3v2_tag(
     }
 
     std::uint32_t declared_tag_size = 0;
-    if (!decode_synchsafe(tag_bytes.subspan(6, 4), declared_tag_size)
-        || static_cast<std::uint64_t>(declared_tag_size)
-            != static_cast<std::uint64_t>(tag_bytes.size() - kId3HeaderBytes)) {
+    if (!decode_synchsafe(tag_bytes.subspan(6, 4), declared_tag_size)) {
         result.status = ChapterReadStatus::MalformedTag;
         return result;
     }
-    result.tag_size_bytes = declared_tag_size;
 
+    result.tag_size_bytes = declared_tag_size;
     const std::uint8_t header_flags = tag_bytes[5];
+    const bool has_footer = result.major_version == 4
+        && (header_flags & 0x10U) != 0;
+    const std::uint64_t expected_tag_body_bytes =
+        static_cast<std::uint64_t>(declared_tag_size)
+        + (has_footer ? 10ULL : 0ULL);
+    if (expected_tag_body_bytes
+        != static_cast<std::uint64_t>(tag_bytes.size() - kId3HeaderBytes)) {
+        result.status = ChapterReadStatus::MalformedTag;
+        return result;
+    }
     const std::uint8_t reserved_flags = result.major_version == 3
         ? 0x1fU
         : 0x0fU;
@@ -418,9 +426,14 @@ ChapterReadResult parse_id3v2_tag(
     }
 
     std::size_t frame_end = tag_bytes.size();
-    if (result.major_version == 4 && (header_flags & 0x10U) != 0) {
-        if (frame_end < kId3HeaderBytes + 10
-            || !has_id(tag_bytes.last(10), "3DI")) {
+    if (has_footer) {
+        const auto footer = tag_bytes.last(10);
+        if (!has_id(footer, "3DI")
+            || footer[3] != tag_bytes[3]
+            || footer[4] != tag_bytes[4]
+            || footer[5] != tag_bytes[5]
+            || !std::equal(footer.begin() + 6, footer.end(),
+                           tag_bytes.begin() + 6)) {
             result.status = ChapterReadStatus::MalformedTag;
             return result;
         }
@@ -604,8 +617,10 @@ ChapterReadResult read_mp3_chapters(const std::wstring& physical_path) {
         return result;
     }
 
+    const bool has_footer = header[3] == 4 && (header[5] & 0x10U) != 0;
     const std::uint64_t total_size =
-        static_cast<std::uint64_t>(kId3HeaderBytes) + tag_size;
+        static_cast<std::uint64_t>(kId3HeaderBytes) + tag_size
+        + (has_footer ? 10ULL : 0ULL);
     if (total_size > static_cast<std::uint64_t>(file_size.QuadPart)) {
         result.status = ChapterReadStatus::MalformedTag;
         result.tag_size_bytes = tag_size;
