@@ -159,6 +159,7 @@
     <ClInclude Include="src\timestamp_update_json.h" />
     <ClInclude Include="src\timestamp_job_manager.h" />
     <ClInclude Include="src\volume_identity.h" />
+    <ClInclude Include="src\mp3_id3_chapters.h" />
     <ClInclude Include="src\version.h" />
   </ItemGroup>
 
