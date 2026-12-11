@@ -1,3 +1,3 @@
 #pragma once
 
-#define CRAYONSHELL_BRIDGE_VERSION "0.1.3"
+#define CRAYONSHELL_BRIDGE_VERSION "0.1.4"
