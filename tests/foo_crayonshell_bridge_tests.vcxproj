@@ -92,6 +92,7 @@
     <ClCompile Include="timestamp_job_manager_tests.cpp" />
     <ClCompile Include="service_descriptor_tests.cpp" />
     <ClCompile Include="volume_identity_tests.cpp" />
+    <ClCompile Include="mp3_id3_chapters_tests.cpp" />
     <ClCompile Include="..\src\http_request_parser.cpp" />
     <ClCompile Include="..\src\http_server.cpp" />
     <ClCompile Include="..\src\timestamp_update_json.cpp" />
