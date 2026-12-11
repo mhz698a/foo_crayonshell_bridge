@@ -40,7 +40,7 @@ Returns protocol/component version, service uptime and implemented capability fl
       "success": true,
       "data": {
         "protocolVersion": 1,
-        "componentVersion": "0.1.3",
+        "componentVersion": "0.1.4",
         "uptimeMs": 12000,
         "capabilities": {
           "readFileSize": true,
@@ -53,7 +53,8 @@ Returns protocol/component version, service uptime and implemented capability fl
           "readChangeTime": true,
           "writeChangeTime": false,
           "metadbRefresh": false,
-          "readPhysicalVolumeIdentity": true
+          "readPhysicalVolumeIdentity": true,
+          "readMp3Id3Chapters": true
         }
       }
     }
@@ -78,6 +79,55 @@ The route accepts only playlist and item indices. The Bridge resolves the item t
 The GUID identifies the filesystem volume, not a drive letter or mount-point name. Different drive letters or mount points for the same volume produce the same identity. Providers that cannot supply a stable volume GUID are rejected with 422 VOLUME_IDENTITY_UNAVAILABLE. Callers must treat that response as unsafe to move; they must not fall back to comparing drive letters.
 
 The endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to compare the volume identities of the source and destination playlist items before moving a file.
+
+## GET /playlists/{playlistIndex}/items/{itemIndex}/chapters
+
+Reads chapter metadata from the selected MP3 playlist row. The request accepts only non-negative playlist and item indices; it does not accept a filesystem path.
+
+The Bridge resolves the row on foobar2000's main thread, converts its SDK location to a native Windows path internally, and reads only the leading ID3v2 tag. The MPEG audio payload is never read or decoded by this operation. The tag size is capped at 16 MiB; oversized tags are reported with `status: "tag-too-large"`.
+
+Only ID3v2.3 and ID3v2.4 are supported. The reader returns CHAP frames in their stored order, with element IDs, start/end times in milliseconds, optional byte offsets, and embedded TIT2/TIT3 title/description values. CTOC frames are returned separately with top-level/ordered flags and child element IDs so the client can preserve the declared table-of-contents order rather than sorting chapters by start time.
+
+Successful responses use the common envelope:
+
+    {
+      "success": true,
+      "data": {
+        "playlistIndex": 0,
+        "itemIndex": 4,
+        "format": "mp3",
+        "status": "chapters",
+        "id3MajorVersion": 4,
+        "tagSizeBytes": 4096,
+        "maximumTagSizeBytes": 16777216,
+        "truncated": false,
+        "chapters": [
+          {
+            "elementId": "chapter-1",
+            "startTimeMs": 0,
+            "endTimeMs": 60000,
+            "startOffsetBytes": null,
+            "endOffsetBytes": null,
+            "title": "Introduction",
+            "description": ""
+          }
+        ],
+        "tablesOfContents": [
+          {
+            "elementId": "toc",
+            "topLevel": true,
+            "ordered": true,
+            "title": "Contents",
+            "description": "",
+            "childElementIds": ["chapter-1"]
+          }
+        ]
+      }
+    }
+
+A valid MP3 tag without CHAP frames returns `status: "no-chapter-frames"`; a file without a leading ID3v2 tag returns `"no-id3v2-tag"`. Other explicit statuses include `unsupported-version`, `unsupported-unsynchronisation`, `tag-too-large` and `malformed-tag`. The reader does not guess the frame layout when global tag-level unsynchronisation is set. Frames with unsupported compression or encryption are skipped.
+
+The endpoint is read-only. It does not write ID3 frames, change metadata, refresh the Media Library, or alter playback. The physical file path is never serialized.
 
 ## GET /playlists/{playlistIndex}/items/{itemIndex}/timestamps
 
