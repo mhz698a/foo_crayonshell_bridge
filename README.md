@@ -11,12 +11,15 @@ The current feature branch contains:
 - GET /api/v1/system/health.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/volume for a Windows volume GUID resolved from an existing playlist row.
+- GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/chapters for read-only ID3v2.3/2.4 CHAP and CTOC frames in MP3 files.
 - PATCH /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps for Windows creation, last-access and last-write times.
 - Asynchronous timestamp jobs with bounded workers/queue, opaque job IDs, status polling and queued-only cancellation.
 - File size in bytes read from Windows `FileStandardInfo`, independently of foobar2000 Title Formatting.
 - Windows ChangeTime reads; ChangeTime writes are explicitly unsupported.
 - Readback of actual timestamp values after writes.
 - x86 and x64 build/test/package automation.
+
+The MP3 chapter reader resolves a native file path only from the foobar2000 playlist row, reads the leading ID3v2 tag with a 16 MiB size limit, and returns CHAP chapter frames plus CTOC navigation order. It does not read or decode the MPEG audio payload. ID3v2.3 and 2.4 are supported; unsupported global unsynchronisation and malformed/oversized tags are reported explicitly.
 
 The component does not accept arbitrary filesystem paths from JavaScript. It resolves a playlist row through foobar2000's SDK main-thread callback queue, captures the physical path internally, and performs Windows file-attribute operations on owned worker threads. The volume endpoint returns only the opaque Windows volume GUID so the frontend can reject cross-volume moves without learning the path or relying on drive letters.
 
