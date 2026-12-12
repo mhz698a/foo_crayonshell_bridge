@@ -18,6 +18,45 @@ int run_media_tool_process_tests();
 int run_media_tool_job_manager_tests();
 
 int wmain(int argc, wchar_t* argv[]) {
+
+    if (argc == 4 &&
+        std::wstring_view(argv[1]) == L"--no-utf8-convert" &&
+        std::wstring_view(argv[2]) == L"--export-cuesheet-to=-") {
+        std::cout
+            << "FILE \\"fixture.flac\\" WAVE\\n"
+            << "  TRACK 01 AUDIO\\n"
+            << "    TITLE \\"Fixture Track\\"\\n"
+            << "    INDEX 01 00:00:00\\n";
+
+        wchar_t outputText[16]{};
+        const DWORD outputLength = ::GetEnvironmentVariableW(
+            L"CRAYONSHELL_TEST_FLAC_CUESHEET_OUTPUT_BYTES",
+            outputText,
+            static_cast<DWORD>(std::size(outputText)));
+        if (outputLength > 0 && outputLength < std::size(outputText)) {
+            DWORD outputBytes = 0;
+            bool valid = true;
+            for (DWORD i = 0; i < outputLength; ++i) {
+                if (outputText[i] < L'0' || outputText[i] > L'9') {
+                    valid = false;
+                    break;
+                }
+                outputBytes = outputBytes * 10 +
+                    static_cast<DWORD>(outputText[i] - L'0');
+                if (outputBytes > 65536) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) {
+                for (DWORD i = 0; i < outputBytes; ++i) {
+                    std::cout.put('x');
+                }
+            }
+        }
+        return 0;
+    }
+
     if (argc == 2 && std::wstring_view(argv[1]) == L"--version") {
         wchar_t delayText[16]{};
         const DWORD length = ::GetEnvironmentVariableW(
