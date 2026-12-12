@@ -54,6 +54,37 @@ void test_tool_id_names_are_stable() {
 }
 
 
+
+std::wstring create_temp_fixture_file(std::wstring_view extension) {
+    wchar_t directory[MAX_PATH]{};
+    wchar_t temporary[MAX_PATH]{};
+    const DWORD length = ::GetTempPathW(
+        static_cast<DWORD>(std::size(directory)), directory);
+    if (length == 0 || length >= std::size(directory)) return {};
+    if (::GetTempFileNameW(directory, L"csh", 0, temporary) == 0) return {};
+
+    ::DeleteFileW(temporary);
+    std::wstring path(temporary);
+    const auto dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos) return {};
+    path.replace(dot, std::wstring::npos, extension);
+
+    HANDLE file = ::CreateFileW(
+        path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+        FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    constexpr char fixture[] = "FLAC CUESHEET import fixture";
+    DWORD written = 0;
+    const bool ok = ::WriteFile(file, fixture, sizeof(fixture) - 1, &written, nullptr)
+        && written == sizeof(fixture) - 1;
+    ::CloseHandle(file);
+    if (!ok) {
+        ::DeleteFileW(path.c_str());
+        return {};
+    }
+    return path;
+}
+
 void test_flac_cuesheet_export_uses_typed_adapter() {
     const auto executable = current_executable_path();
     expect(!executable.empty(),
@@ -111,6 +142,38 @@ void test_flac_cuesheet_export_rejects_output_over_limit() {
            "oversized CUESHEET export must record that output was truncated");
     expect(result.cuesheet.empty(),
            "partial CUESHEET output must never be returned as a valid document");
+}
+
+
+void test_flac_cuesheet_import_uses_fixed_safe_arguments() {
+    const auto executable = current_executable_path();
+    const auto temporary_flac = create_temp_fixture_file(L".flac");
+    const auto temporary_cue = create_temp_fixture_file(L".cue");
+    expect(!executable.empty(), "test executable path must be available for FLAC import");
+    expect(!temporary_flac.empty() && !temporary_cue.empty(),
+           "temporary FLAC and CUE input files must be created");
+    if (executable.empty() || temporary_flac.empty() || temporary_cue.empty()) {
+        if (!temporary_flac.empty()) ::DeleteFileW(temporary_flac.c_str());
+        if (!temporary_cue.empty()) ::DeleteFileW(temporary_cue.c_str());
+        return;
+    }
+
+    const auto imported =
+        craybridge::tools::import_flac_cuesheet_to_temporary_file(
+            executable, temporary_flac, temporary_cue);
+    expect(imported.success,
+           "the typed import adapter must pass the fixed preservative arguments");
+    expect(imported.has_exit_code && imported.exit_code == 0,
+           "successful CUESHEET import must expose exit code zero");
+
+    const auto invalid = craybridge::tools::import_flac_cuesheet_to_temporary_file(
+        executable, temporary_flac, L"relative.cue");
+    expect(!invalid.success &&
+               invalid.error_code == "FLAC_CUESHEET_IMPORT_PATH_INVALID",
+           "relative CUE paths must be rejected before process launch");
+
+    ::DeleteFileW(temporary_flac.c_str());
+    ::DeleteFileW(temporary_cue.c_str());
 }
 
 void test_relative_path_is_rejected_before_process_start() {
@@ -208,6 +271,7 @@ int run_media_tool_process_tests() {
     test_version_probe_times_out_and_terminates_child();
     test_flac_cuesheet_export_uses_typed_adapter();
     test_flac_cuesheet_export_rejects_output_over_limit();
+    test_flac_cuesheet_import_uses_fixed_safe_arguments();
     test_relative_path_is_rejected_before_process_start();
 
     if (g_failures != 0) {
