@@ -105,7 +105,7 @@ void test_successful_verification_registers_tool() {
 
     const auto before_verification = manager.submit_flac_cuesheet_edit(
         L"C:\\unverified.flac",
-        "FILE \\"unverified.flac\\" WAVE\\nTRACK 01 AUDIO\\nINDEX 01 00:00:00\\n",
+        "test",
         std::string{});
     expect(before_verification ==
                craybridge::api::MediaToolJobSubmitStatus::ToolNotVerified,
@@ -158,7 +158,7 @@ void test_successful_verification_registers_tool() {
         std::string edit_job_id;
         const auto edit_submitted = manager.submit_flac_cuesheet_edit(
             executable,
-            "FILE \\"fixture.flac\\" WAVE\\nTRACK 01 AUDIO\\nINDEX 01 00:00:00\\n",
+            "test",
             edit_job_id);
         expect(edit_submitted ==
                    craybridge::api::MediaToolJobSubmitStatus::Accepted,
