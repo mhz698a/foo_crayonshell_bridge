@@ -154,6 +154,82 @@ void test_invalid_tool_path_is_not_registered() {
     manager.stop();
 }
 
+
+void test_queued_verification_can_be_cancelled() {
+    craybridge::api::MediaToolJobManager manager;
+    expect(manager.start(), "media tool job manager must start for queued cancellation test");
+
+    const auto executable = current_executable_path();
+    expect(!executable.empty(), "test executable path must be available");
+    if (executable.empty()) {
+        manager.stop();
+        return;
+    }
+
+    ::SetEnvironmentVariableW(L"CRAYONSHELL_TEST_VERSION_DELAY_MS", L"1200");
+
+    std::string first_job;
+    std::string second_job;
+    const auto first = manager.submit_verification(
+        craybridge::tools::ToolId::Metaflac, executable, first_job);
+    const auto second = manager.submit_verification(
+        craybridge::tools::ToolId::MkvExtract, executable, second_job);
+    expect(first == craybridge::api::MediaToolJobSubmitStatus::Accepted &&
+               second == craybridge::api::MediaToolJobSubmitStatus::Accepted,
+           "two verification jobs must occupy the available workers");
+
+    bool both_running = false;
+    const auto running_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < running_deadline) {
+        craybridge::api::MediaToolJobSnapshot first_snapshot{};
+        craybridge::api::MediaToolJobSnapshot second_snapshot{};
+        const bool first_found = manager.query(first_job, first_snapshot);
+        const bool second_found = manager.query(second_job, second_snapshot);
+        if (first_found && second_found &&
+            first_snapshot.status == "running" &&
+            second_snapshot.status == "running") {
+            both_running = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    expect(both_running,
+           "both workers must be running before the third job is submitted");
+
+    std::string queued_job;
+    const auto third = manager.submit_verification(
+        craybridge::tools::ToolId::Mp4Box, executable, queued_job);
+    expect(third == craybridge::api::MediaToolJobSubmitStatus::Accepted,
+           "third verification must enter the waiting queue");
+
+    if (third == craybridge::api::MediaToolJobSubmitStatus::Accepted) {
+        expect(manager.cancel(queued_job) ==
+                   craybridge::api::MediaToolJobCancelStatus::Cancelled,
+               "queued verification job must be cancellable");
+        craybridge::api::MediaToolJobSnapshot cancelled{};
+        expect(manager.query(queued_job, cancelled) &&
+                   cancelled.status == "cancelled" && !cancelled.has_result,
+               "cancelled queued job must not launch a process");
+    }
+
+    const auto completion_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (std::chrono::steady_clock::now() < completion_deadline) {
+        craybridge::api::MediaToolJobSnapshot first_snapshot{};
+        craybridge::api::MediaToolJobSnapshot second_snapshot{};
+        const bool first_done = manager.query(first_job, first_snapshot) &&
+            first_snapshot.status != "queued" && first_snapshot.status != "running";
+        const bool second_done = manager.query(second_job, second_snapshot) &&
+            second_snapshot.status != "queued" && second_snapshot.status != "running";
+        if (first_done && second_done) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    ::SetEnvironmentVariableW(L"CRAYONSHELL_TEST_VERSION_DELAY_MS", nullptr);
+    manager.stop();
+}
+
 void test_unknown_job_is_not_cancellable() {
     craybridge::api::MediaToolJobManager manager;
     expect(manager.start(), "media tool job manager must start for cancellation test");
@@ -169,6 +245,7 @@ int run_media_tool_job_manager_tests() {
     test_verification_job_reports_invalid_path();
     test_successful_verification_registers_tool();
     test_invalid_tool_path_is_not_registered();
+    test_queued_verification_can_be_cancelled();
     test_unknown_job_is_not_cancellable();
 
     if (g_failures != 0) {
