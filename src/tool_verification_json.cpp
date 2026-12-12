@@ -18,6 +18,9 @@ public:
         if (!consume('{')) return fail(error, ToolVerificationJsonError::InvalidJson);
 
         skip_space();
+        if (consume('}')) {
+            return fail(error, ToolVerificationJsonError::MissingExecutablePath);
+        }
         if (!consume('"')) return fail(error, ToolVerificationJsonError::InvalidJson);
         std::string key;
         if (!read_string_after_open(key)) {
