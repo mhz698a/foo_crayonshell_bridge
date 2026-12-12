@@ -13,6 +13,8 @@
 #include "file_creation_time.h"
 #include "playlist_item_creation_time.h"
 #include "timestamp_update_json.h"
+#include "tool_verification_json.h"
+#include "media_tool_process.h"
 #include "volume_identity.h"
 #include "mp3_id3_chapters.h"
 #include "version.h"
@@ -40,6 +42,36 @@ std::string make_error_body(std::string_view code,
     return std::string("{\"success\":false,\"error\":{\"code\":\"") +
         std::string(code) + "\",\"message\":\"" +
         std::string(message) + "\"}}";
+}
+
+
+std::string json_quote(std::string_view value) {
+    std::string output;
+    output.reserve(value.size() + 2);
+    output.push_back('"');
+    constexpr char hex[] = "0123456789abcdef";
+    for (const unsigned char ch : value) {
+        switch (ch) {
+        case '"': output += "\\\""; break;
+        case '\\\\': output += "\\\\\\\\"; break;
+        case '\\b': output += "\\\\b"; break;
+        case '\\f': output += "\\\\f"; break;
+        case '\\n': output += "\\\\n"; break;
+        case '\\r': output += "\\\\r"; break;
+        case '\\t': output += "\\\\t"; break;
+        default:
+            if (ch < 0x20) {
+                output += "\\\\u00";
+                output.push_back(hex[(ch >> 4) & 0x0f]);
+                output.push_back(hex[ch & 0x0f]);
+            } else {
+                output.push_back(static_cast<char>(ch));
+            }
+            break;
+        }
+    }
+    output.push_back('"');
+    return output;
 }
 
 http::HttpResponse error_response(unsigned int status,
