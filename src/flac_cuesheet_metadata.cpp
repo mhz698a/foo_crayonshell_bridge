@@ -132,7 +132,6 @@ CuesheetParseResult parse_cuesheet_block(
         std::size_t offset = kCuesheetFixedBytes;
         std::set<std::uint8_t> track_numbers;
         std::uint64_t previous_track_offset = 0;
-        std::uint8_t previous_track_number = 0;
         parsed.tracks.reserve(track_count);
 
         for (std::size_t track_index = 0;
@@ -179,7 +178,6 @@ CuesheetParseResult parse_cuesheet_block(
                 (is_lead_out && index_count != 0) ||
                 (!is_lead_out && index_count == 0) ||
                 index_count > 100 ||
-                (track_index > 0 && track.number <= previous_track_number) ||
                 !track_numbers.insert(track.number).second) {
                 result.diagnostic = "A FLAC CUESHEET track number or index count is invalid.";
                 return result;
@@ -193,7 +191,6 @@ CuesheetParseResult parse_cuesheet_block(
                 return result;
             }
             previous_track_offset = track.offset_samples;
-            previous_track_number = track.number;
 
             track.indexes.reserve(index_count);
             std::set<std::uint8_t> index_numbers;
@@ -210,8 +207,7 @@ CuesheetParseResult parse_cuesheet_block(
                 CuesheetIndex entry{};
                 entry.offset_samples = read_be64(index_bytes);
                 entry.number = index_bytes[8];
-                if (entry.number > 99 ||
-                    !all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
+                if (!all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
                     !index_numbers.insert(entry.number).second ||
                     (index > 0 && (entry.offset_samples < previous_index_offset
                         || entry.number <= previous_index_number))) {
