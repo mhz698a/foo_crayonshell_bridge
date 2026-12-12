@@ -8,6 +8,8 @@
 
 namespace {
 
+std::wstring current_executable_path();
+
 int g_failures = 0;
 
 void expect(bool condition, const char* message) {
