@@ -71,6 +71,11 @@ void test_flac_cuesheet_export_uses_typed_adapter() {
     expect(exported.cuesheet.find("INDEX 01 00:00:00") != std::string::npos,
            "export result must preserve the CUESHEET index text");
 
+    const auto mixed_case_extension = craybridge::tools::export_flac_cuesheet(
+        executable, L"C:\\Music\\fixture.FlAc");
+    expect(mixed_case_extension.success,
+           "FLAC extension matching must be case-insensitive");
+
     const auto wrong_format = craybridge::tools::export_flac_cuesheet(
         executable, L"C:\\Music\\fixture.mp3");
     expect(!wrong_format.success &&
