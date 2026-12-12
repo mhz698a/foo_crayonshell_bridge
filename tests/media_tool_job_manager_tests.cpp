@@ -116,6 +116,15 @@ void test_successful_verification_registers_tool() {
         const auto verified = manager.verified_tools();
         expect(verified.size() == 4 && verified[0].verified,
                "successful verification must register the selected tool");
+        std::wstring registered_path;
+        expect(manager.get_verified_executable_path(
+                   craybridge::tools::ToolId::Metaflac, registered_path),
+               "native operation adapter must be able to resolve the verified executable");
+        expect(registered_path == executable,
+               "native registry must retain the normalized executable path");
+        expect(!manager.get_verified_executable_path(
+                   craybridge::tools::ToolId::MkvExtract, registered_path),
+               "unverified tool must not expose an executable to native adapters");
     }
 
     manager.stop();
