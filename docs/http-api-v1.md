@@ -178,6 +178,30 @@ Cancellation succeeds only while a job is still queued. Once a worker has change
 
 When the component shuts down, queued jobs are marked cancelled. A filesystem operation that has already started is allowed to finish before its owned worker thread is joined.
 
+
+## Embedded FLAC CUESHEET inspection
+
+### GET /playlists/{playlistIndex}/items/{itemIndex}/flac-cuesheet
+
+Exports the embedded FLAC CUESHEET for the selected playlist row:
+
+    {
+      "success": true,
+      "data": {
+        "playlistIndex": 0,
+        "itemIndex": 4,
+        "format": "flac",
+        "status": "cuesheet",
+        "cuesheetText": "FILE \"album.flac\" WAVE\nTRACK 01 AUDIO\n..."
+      }
+    }
+
+The Bridge resolves the physical file from the playlist row on foobar2000's main thread. It accepts only a local .flac item and requires the configured metaflac executable to have been verified in the current Bridge process. The native adapter invokes a fixed read-only export (--no-utf8-convert --export-cuesheet-to=-); the client cannot provide an executable, path or process arguments.
+
+The export has an eight-second process deadline and a 16 KiB output cap. Output must be valid UTF-8. The executable path and physical media path are never returned by the endpoint. A missing/invalid CUESHEET, unavailable tool, unsupported playlist item, failed child process, timeout or oversized output is returned as an explicit error; partial output is never treated as a document.
+
+This route is read-only. It does not import a CUESHEET, modify metadata blocks, regenerate SEEKTABLE entries or write file timestamps. Transactional FLAC CUESHEET editing is a separate operation and must verify the preserved metadata blocks, audio payload and Windows timestamps before reporting success.
+
 ## External tool registry and verification
 
 ### GET /tools
