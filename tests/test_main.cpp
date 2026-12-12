@@ -33,14 +33,42 @@ int wmain(int argc, wchar_t* argv[]) {
                     break;
                 }
                 delayMs = delayMs * 10 + static_cast<DWORD>(delayText[i] - L'0');
-                if (delayMs > 3000) {
+                if (delayMs > 15000) {
                     valid = false;
                     break;
                 }
             }
             if (valid && delayMs > 0) ::Sleep(delayMs);
         }
-        std::cout << "metaflac 1.2.3\n";
+
+        std::cout << "metaflac 1.2.3";
+        wchar_t outputText[16]{};
+        const DWORD outputLength = ::GetEnvironmentVariableW(
+            L"CRAYONSHELL_TEST_VERSION_OUTPUT_BYTES",
+            outputText,
+            static_cast<DWORD>(std::size(outputText)));
+        if (outputLength > 0 && outputLength < std::size(outputText)) {
+            DWORD outputBytes = 0;
+            bool valid = true;
+            for (DWORD i = 0; i < outputLength; ++i) {
+                if (outputText[i] < L'0' || outputText[i] > L'9') {
+                    valid = false;
+                    break;
+                }
+                outputBytes = outputBytes * 10 +
+                    static_cast<DWORD>(outputText[i] - L'0');
+                if (outputBytes > 131072) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) {
+                for (DWORD i = 0; i < outputBytes; ++i) {
+                    std::cout.put('x');
+                }
+            }
+        }
+        std::cout << '\\n';
         return 0;
     }
     const int timestampResult = run_file_creation_time_tests();
