@@ -625,6 +625,7 @@ struct TemporaryFiles {
     std::wstring temporary_flac;
     std::wstring temporary_cue;
     std::wstring backup_flac;
+    std::wstring recovery_backup;
     std::wstring failed_replacement;
     bool retain_backup = false;
 
@@ -632,7 +633,10 @@ struct TemporaryFiles {
         delete_if_exists(temporary_flac);
         delete_if_exists(temporary_cue);
         delete_if_exists(failed_replacement);
-        if (!retain_backup) delete_if_exists(backup_flac);
+        if (!retain_backup) {
+            delete_if_exists(backup_flac);
+            delete_if_exists(recovery_backup);
+        }
     }
 };
 
@@ -663,6 +667,23 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             fail("FLAC_CUESHEET_INPUT_INVALID",
                  "The verified metaflac path, playlist FLAC path or proposed UTF-8 CUESHEET is invalid.",
                  ERROR_INVALID_PARAMETER);
+            return result;
+        }
+
+        // Lock the selected file before capturing dates or metadata. Reads
+        // and the complete transaction must not race another writer.
+        FileHandle source_lock(::CreateFileW(
+            playlist_resolved_flac_path.c_str(),
+            GENERIC_READ | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr));
+        if (!source_lock.valid()) {
+            fail("FLAC_CUESHEET_FILE_BUSY",
+                 "The selected FLAC file is locked for writing by another process.",
+                 ::GetLastError());
             return result;
         }
 
@@ -704,29 +725,14 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             return result;
         }
 
-        // Keep the selected file stable against new write/delete opens until
-        // the atomic ReplaceFileW boundary.
-        FileHandle source_lock(::CreateFileW(
-            playlist_resolved_flac_path.c_str(),
-            GENERIC_READ | FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_DELETE,
-            nullptr,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr));
-        if (!source_lock.valid()) {
-            fail("FLAC_CUESHEET_FILE_BUSY",
-                 "The selected FLAC file is locked for writing by another process.",
-                 ::GetLastError());
-            return result;
-        }
-
         if (!reserve_unique_sibling(
                 playlist_resolved_flac_path, L".csh-tmp.flac", temporary_flac) ||
             !reserve_unique_sibling(
                 playlist_resolved_flac_path, L".csh-import.cue", temporary_cue) ||
             !reserve_unique_sibling(
                 playlist_resolved_flac_path, L".csh-backup.flac", backup_flac) ||
+            !reserve_unique_sibling(
+                playlist_resolved_flac_path, L".csh-recovery.flac", temporary_files.recovery_backup) ||
             !reserve_unique_sibling(
                 playlist_resolved_flac_path, L".csh-failed.flac", failed_replacement)) {
             fail("FLAC_CUESHEET_TEMP_PATH_FAILED",
@@ -810,23 +816,6 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             return result;
         }
 
-        source_lock.close();
-
-        FileHandle final_lock(::CreateFileW(
-            playlist_resolved_flac_path.c_str(),
-            GENERIC_READ | FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_DELETE,
-            nullptr,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr));
-        if (!final_lock.valid()) {
-            fail("FLAC_CUESHEET_FILE_BUSY",
-                 "The original FLAC could not be locked at the replacement boundary.",
-                 ::GetLastError());
-            return result;
-        }
-
         FileSnapshot final_source_snapshot{};
         if (!read_file_snapshot(
                 playlist_resolved_flac_path, final_source_snapshot, win32_error) ||
@@ -850,7 +839,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             return result;
         }
         temporary_files.retain_backup = true;
-        final_lock.close();
+        source_lock.close();
 
         const auto committed_times =
             file_time::query_file_timestamps(playlist_resolved_flac_path);
@@ -869,7 +858,10 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                     win32_error);
             }
 
-            if (::ReplaceFileW(
+            if (!::CopyFileW(backup_flac.c_str(),
+                              temporary_files.recovery_backup.c_str(), TRUE)) {
+                result.rollback_error = ::GetLastError();
+            } else if (::ReplaceFileW(
                     playlist_resolved_flac_path.c_str(),
                     backup_flac.c_str(),
                     failed_replacement.c_str(),
@@ -882,11 +874,10 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                         original_snapshot,
                         result.rollback_error);
                 if (result.rollback_succeeded) {
-                    const bool dates_restored = restore_timestamp_snapshot(
+                    result.rollback_succeeded = restore_timestamp_snapshot(
                         playlist_resolved_flac_path,
                         original_times.timestamps,
                         result.rollback_error);
-                    result.rollback_succeeded = dates_restored;
                 }
             } else {
                 result.rollback_error = ::GetLastError();
@@ -913,6 +904,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
         result.error_code.clear();
         result.diagnostic = "The FLAC CUESHEET was imported, verified and committed atomically.";
         delete_if_exists(backup_flac);
+        delete_if_exists(temporary_files.recovery_backup);
         temporary_files.retain_backup = false;
         return result;
     } catch (...) {
