@@ -24,6 +24,7 @@ struct ToolVerificationResult {
     std::string error_code;
     std::string version;
     std::string architecture;
+    std::wstring normalized_executable_path;
     std::string diagnostic;
     std::uint32_t exit_code = 0;
     std::uint32_t win32_error = 0;
