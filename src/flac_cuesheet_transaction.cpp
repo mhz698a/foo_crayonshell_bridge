@@ -304,6 +304,19 @@ bool read_file_snapshot(const std::wstring& path,
                 return false;
             }
             found_streaminfo = true;
+            ProtectedBlock block{};
+            block.type = type;
+            block.length = length;
+            if (!hash_file_region(
+                    file.get(), payload, length, block.digest, error)) {
+                return false;
+            }
+            try {
+                output.protected_blocks.push_back(block);
+            } catch (...) {
+                error = ERROR_NOT_ENOUGH_MEMORY;
+                return false;
+            }
         } else if (type == 5) {
             ++output.cuesheet_count;
             output.cuesheet_length = length;
@@ -357,6 +370,7 @@ bool same_protected_content(const FileSnapshot& before,
                             const FileSnapshot& after) noexcept {
     if (before.cuesheet_count != 1 || after.cuesheet_count != 1 ||
         before.padding_count != after.padding_count ||
+        before.padding_bytes != after.padding_bytes ||
         before.audio_size != after.audio_size ||
         before.protected_blocks.size() != after.protected_blocks.size() ||
         before.audio_digest != after.audio_digest) {
