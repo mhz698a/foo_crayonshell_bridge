@@ -139,6 +139,8 @@
     <ClCompile Include="src\mp3_id3_chapters.cpp" />
     <ClCompile Include="src\media_tool_process.cpp" />
     <ClCompile Include="src\flac_cuesheet_metadata.cpp" />
+    <ClCompile Include="src\flac_cuesheet_transaction.cpp" />
+    <ClCompile Include="src\flac_cuesheet_update_json.cpp" />
     <ClCompile Include="src\media_tool_job_manager.cpp" />
     <ClCompile Include="src\tool_verification_json.cpp" />
     <ClCompile Include="src\http_request_parser.cpp" />
@@ -166,6 +168,8 @@
     <ClInclude Include="src\mp3_id3_chapters.h" />
     <ClInclude Include="src\media_tool_process.h" />
     <ClInclude Include="src\flac_cuesheet_metadata.h" />
+    <ClInclude Include="src\flac_cuesheet_transaction.h" />
+    <ClInclude Include="src\flac_cuesheet_update_json.h" />
     <ClInclude Include="src\media_tool_job_manager.h" />
     <ClInclude Include="src\tool_verification_json.h" />
     <ClInclude Include="src\version.h" />
