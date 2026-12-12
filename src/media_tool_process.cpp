@@ -25,6 +25,7 @@ namespace {
 
 constexpr std::size_t kMaximumCapturedOutput = 64 * 1024;
 constexpr ULONGLONG kVersionProbeTimeoutMs = 8000;
+constexpr std::size_t kMaximumFlacCuesheetOutput = 16 * 1024;
 
 struct PeArchitecture {
     bool success = false;
