@@ -635,6 +635,33 @@ void delete_if_exists(const std::wstring& path) noexcept {
     if (!path.empty()) ::DeleteFileW(path.c_str());
 }
 
+bool path_to_utf8(const std::wstring& path, std::string& output) noexcept {
+    output.clear();
+    if (path.empty() ||
+        path.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        return false;
+    }
+    const int required = ::WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
+        static_cast<int>(path.size()), nullptr, 0, nullptr, nullptr);
+    if (required <= 0) return false;
+    try {
+        output.resize(static_cast<std::size_t>(required));
+    } catch (...) {
+        output.clear();
+        return false;
+    }
+    const int converted = ::WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
+        static_cast<int>(path.size()), output.data(), required,
+        nullptr, nullptr);
+    if (converted != required) {
+        output.clear();
+        return false;
+    }
+    return true;
+}
+
 struct TemporaryFiles {
     std::wstring temporary_flac;
     std::wstring temporary_cue;
@@ -903,6 +930,13 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                 temporary_files.retain_backup = false;
             }
             result.recovery_file_retained = !result.rollback_succeeded;
+            if (result.recovery_file_retained) {
+                const auto& retained_path =
+                    ::GetFileAttributesW(temporary_files.recovery_backup.c_str()) != INVALID_FILE_ATTRIBUTES
+                        ? temporary_files.recovery_backup
+                        : backup_flac;
+                path_to_utf8(retained_path, result.recovery_file_path);
+            }
             result.error_code = result.rollback_succeeded
                 ? "FLAC_CUESHEET_COMMIT_ROLLED_BACK"
                 : "FLAC_CUESHEET_ROLLBACK_FAILED";
