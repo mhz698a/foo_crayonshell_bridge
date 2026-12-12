@@ -453,10 +453,13 @@ bool capture_version_output(
 
     const ULONGLONG started = ::GetTickCount64();
     bool process_exited = false;
+    bool pipe_closed = false;
 
     for (;;) {
         DWORD available = 0;
-        if (::PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr)) {
+        if (pipe_closed) {
+            available = 0;
+        } else if (::PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr)) {
             if (available > 0) {
                 std::array<char, 4096> buffer{};
                 const DWORD requested = (std::min)(
@@ -481,8 +484,9 @@ bool capture_version_output(
             }
         } else {
             const DWORD pipe_error = ::GetLastError();
-            if (pipe_error == ERROR_BROKEN_PIPE) break;
-            if (pipe_error != ERROR_NO_DATA) {
+            if (pipe_error == ERROR_BROKEN_PIPE) {
+                pipe_closed = true;
+            } else if (pipe_error != ERROR_NO_DATA) {
                 error = pipe_error;
                 ::TerminateJobObject(process_job, error);
                 ::WaitForSingleObject(process.hProcess, 2000);
