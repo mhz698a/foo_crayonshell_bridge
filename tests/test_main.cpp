@@ -21,6 +21,17 @@ int run_media_tool_job_manager_tests();
 
 int wmain(int argc, wchar_t* argv[]) {
 
+    if (argc >= 2 &&
+        std::wstring_view(argv[1]) == L"--preserve-modtime") {
+        if (argc == 5 &&
+            std::wstring_view(argv[2]) == L"--no-cued-seekpoints" &&
+            std::wstring_view(argv[3]).starts_with(L"--import-cuesheet-from=") &&
+            std::wstring_view(argv[4]).ends_with(L".flac")) {
+            return 0;
+        }
+        return 91;
+    }
+
     if (argc == 4 &&
         std::wstring_view(argv[1]) == L"--no-utf8-convert" &&
         std::wstring_view(argv[2]) == L"--export-cuesheet-to=-") {
