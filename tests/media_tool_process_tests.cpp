@@ -1,5 +1,7 @@
 #include "../src/media_tool_process.h"
 
+#include <Windows.h>
+
 #include <iostream>
 #include <string>
 
@@ -59,11 +61,45 @@ void test_relative_path_is_rejected_before_process_start() {
            "path validation failure must not create a child process");
 }
 
+
+std::wstring current_executable_path() {
+    wchar_t buffer[32768]{};
+    const DWORD length = ::GetModuleFileNameW(
+        nullptr, buffer, static_cast<DWORD>(std::size(buffer)));
+    return length > 0 && length < std::size(buffer)
+        ? std::wstring(buffer, length)
+        : std::wstring{};
+}
+
+void test_version_probe_launches_and_validates_identity() {
+    const auto path = current_executable_path();
+    expect(!path.empty(), "test executable path must be resolvable");
+    if (path.empty()) return;
+
+    const auto valid = craybridge::tools::verify_tool_executable(
+        craybridge::tools::ToolId::Metaflac, path);
+    expect(valid.success, "version probe fixture must verify successfully");
+    expect(valid.version == "1.2.3",
+           "version parser must retain the executable's reported version");
+    expect(valid.has_exit_code && valid.exit_code == 0,
+           "successful version probe must report child exit code zero");
+    expect(valid.architecture == "x86" || valid.architecture == "x64",
+           "verification must report the executable PE architecture");
+
+    const auto wrong_identity = craybridge::tools::verify_tool_executable(
+        craybridge::tools::ToolId::MkvExtract, path);
+    expect(!wrong_identity.success,
+           "a valid executable with another tool identity must be rejected");
+    expect(wrong_identity.error_code == "TOOL_IDENTITY_MISMATCH",
+           "wrong tool identity must return a stable error");
+}
+
 } // namespace
 
 int run_media_tool_process_tests() {
     test_tool_allowlist();
     test_tool_id_names_are_stable();
+    test_version_probe_launches_and_validates_identity();
     test_relative_path_is_rejected_before_process_start();
 
     if (g_failures != 0) {
