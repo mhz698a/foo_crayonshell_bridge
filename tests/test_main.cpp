@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <iostream>
 #include <iterator>
 #include <string_view>
@@ -17,6 +19,27 @@ int run_media_tool_job_manager_tests();
 
 int wmain(int argc, wchar_t* argv[]) {
     if (argc == 2 && std::wstring_view(argv[1]) == L"--version") {
+        wchar_t delayText[16]{};
+        const DWORD length = ::GetEnvironmentVariableW(
+            L"CRAYONSHELL_TEST_VERSION_DELAY_MS",
+            delayText,
+            static_cast<DWORD>(std::size(delayText)));
+        if (length > 0 && length < std::size(delayText)) {
+            DWORD delayMs = 0;
+            bool valid = true;
+            for (DWORD i = 0; i < length; ++i) {
+                if (delayText[i] < L'0' || delayText[i] > L'9') {
+                    valid = false;
+                    break;
+                }
+                delayMs = delayMs * 10 + static_cast<DWORD>(delayText[i] - L'0');
+                if (delayMs > 3000) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid && delayMs > 0) ::Sleep(delayMs);
+        }
         std::cout << "metaflac 1.2.3\n";
         return 0;
     }
