@@ -643,6 +643,7 @@ http::HttpResponse ApiController::health() const {
         "\"metadbRefresh\":false,"
         "\"readPhysicalVolumeIdentity\":true,"
         "\"readMp3Id3Chapters\":true,"
+        "\"readFlacEmbeddedCuesheet\":true,"
         "\"verifyExternalTools\":true,"
         "\"managedMediaToolJobs\":true"
         "}}}";
