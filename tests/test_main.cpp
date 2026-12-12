@@ -1,4 +1,5 @@
 #include <iostream>
+#include <iterator>
 #include <string_view>
 
 int run_file_creation_time_tests();
@@ -16,7 +17,7 @@ int run_media_tool_job_manager_tests();
 
 int wmain(int argc, wchar_t* argv[]) {
     if (argc == 2 && std::wstring_view(argv[1]) == L"--version") {
-        std::cout << "metaflac 1.2.3\\n";
+        std::cout << "metaflac 1.2.3\n";
         return 0;
     }
     const int timestampResult = run_file_creation_time_tests();
