@@ -9,6 +9,9 @@ int run_timestamp_job_manager_tests();
 int run_service_descriptor_tests();
 int run_volume_identity_tests();
 int run_mp3_id3_chapters_tests();
+int run_tool_verification_json_tests();
+int run_media_tool_process_tests();
+int run_media_tool_job_manager_tests();
 
 int wmain() {
     const int timestampResult = run_file_creation_time_tests();
@@ -20,11 +23,15 @@ int wmain() {
     const int descriptorResult = run_service_descriptor_tests();
     const int volumeIdentityResult = run_volume_identity_tests();
     const int mp3ChapterResult = run_mp3_id3_chapters_tests();
+    const int toolJsonResult = run_tool_verification_json_tests();
+    const int mediaProcessResult = run_media_tool_process_tests();
+    const int mediaJobsResult = run_media_tool_job_manager_tests();
 
     if (timestampResult != 0 || parserResult != 0 || serverResult != 0 ||
         routeResult != 0 || jsonResult != 0 || jobResult != 0 ||
         descriptorResult != 0 || volumeIdentityResult != 0 ||
-        mp3ChapterResult != 0) {
+        mp3ChapterResult != 0 || toolJsonResult != 0 ||
+        mediaProcessResult != 0 || mediaJobsResult != 0) {
         std::cerr << "One or more test suites failed.\n";
         return 1;
     }
