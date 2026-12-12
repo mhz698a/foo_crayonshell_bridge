@@ -2,8 +2,11 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <iostream>
 #include <string>
 #include <vector>
