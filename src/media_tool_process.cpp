@@ -869,7 +869,7 @@ FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
         }
 
         const std::wstring import_arguments =
-            L"--preserve-modtime --no-cued-seekpoints --import-cuesheet-from=" +
+            L"--preserve-modtime --dont-use-padding --no-cued-seekpoints --import-cuesheet-from=" +
             quote_windows_argument(cue_path) + L" " +
             quote_windows_argument(flac_path);
 

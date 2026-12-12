@@ -30,10 +30,11 @@ int wmain(int argc, wchar_t* argv[]) {
             std::wstring_view(argv[5]).ends_with(L".flac")) {
             return 0;
         }
-        if (argc == 5 &&
-            std::wstring_view(argv[2]) == L"--no-cued-seekpoints" &&
-            std::wstring_view(argv[3]).starts_with(L"--import-cuesheet-from=") &&
-            std::wstring_view(argv[4]).ends_with(L".flac")) {
+        if (argc == 6 &&
+            std::wstring_view(argv[2]) == L"--dont-use-padding" &&
+            std::wstring_view(argv[3]) == L"--no-cued-seekpoints" &&
+            std::wstring_view(argv[4]).starts_with(L"--import-cuesheet-from=") &&
+            std::wstring_view(argv[5]).ends_with(L".flac")) {
             return 0;
         }
         return 91;
