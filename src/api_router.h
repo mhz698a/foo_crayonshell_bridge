@@ -29,6 +29,12 @@ private:
     [[nodiscard]] http::HttpResponse read_playlist_timestamps(
         std::uint64_t playlist_index,
         std::uint64_t item_index) const;
+    [[nodiscard]] http::HttpResponse read_playlist_volume_identity(
+        std::uint64_t playlist_index,
+        std::uint64_t item_index) const;
+    [[nodiscard]] http::HttpResponse read_playlist_chapters(
+        std::uint64_t playlist_index,
+        std::uint64_t item_index) const;
     [[nodiscard]] http::HttpResponse schedule_playlist_timestamp_write(
         const http::Request& request,
         std::uint64_t playlist_index,

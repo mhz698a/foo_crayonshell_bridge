@@ -135,6 +135,8 @@
     <ClCompile Include="src\playlist_item_creation_time.cpp" />
     <ClCompile Include="src\timestamp_update_json.cpp" />
     <ClCompile Include="src\timestamp_job_manager.cpp" />
+    <ClCompile Include="src\volume_identity.cpp" />
+    <ClCompile Include="src\mp3_id3_chapters.cpp" />
     <ClCompile Include="src\http_request_parser.cpp" />
     <ClCompile Include="src\http_server.cpp" />
     <ClCompile Include="src\service_descriptor.cpp" />
@@ -156,6 +158,8 @@
     <ClInclude Include="src\playlist_item_creation_time.h" />
     <ClInclude Include="src\timestamp_update_json.h" />
     <ClInclude Include="src\timestamp_job_manager.h" />
+    <ClInclude Include="src\volume_identity.h" />
+    <ClInclude Include="src\mp3_id3_chapters.h" />
     <ClInclude Include="src\version.h" />
   </ItemGroup>
 
