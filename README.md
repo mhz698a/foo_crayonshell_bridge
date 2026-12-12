@@ -1,6 +1,6 @@
 # foo_crayonshell_bridge
 
-A Windows x86 and x64 foobar2000 component that provides a narrowly scoped local service for CrayonShell file metadata operations.
+A Windows x86 and x64 foobar2000 component that provides a narrowly scoped local service for CrayonShell file metadata and external media-tool verification.
 
 ## Current implementation
 
@@ -13,7 +13,7 @@ The current feature branch contains:
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/volume for a Windows volume GUID resolved from an existing playlist row.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/chapters for read-only ID3v2.3/2.4 CHAP and CTOC frames in MP3 files.
 - PATCH /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps for Windows creation, last-access and last-write times.
-- Asynchronous timestamp jobs with bounded workers/queue, opaque job IDs, status polling and queued-only cancellation.
+- Asynchronous timestamp jobs with bounded workers/queue, opaque job IDs, status polling and queued-only cancellation.\n- A separate bounded external-tool verification manager for metaflac, mkvextract, mkvpropedit and MP4Box, with PE architecture inspection, fixed version probes, process timeouts, status polling and queued-only cancellation.
 - File size in bytes read from Windows `FileStandardInfo`, independently of foobar2000 Title Formatting.
 - Windows ChangeTime reads; ChangeTime writes are explicitly unsupported.
 - Readback of actual timestamp values after writes.
@@ -23,7 +23,7 @@ The MP3 chapter reader resolves a native file path only from the foobar2000 play
 
 The component does not accept arbitrary filesystem paths from JavaScript. It resolves a playlist row through foobar2000's SDK main-thread callback queue, captures the physical path internally, and performs Windows file-attribute operations on owned worker threads. The volume endpoint returns only the opaque Windows volume GUID so the frontend can reject cross-volume moves without learning the path or relying on drive letters.
 
-## Current limitations
+## External tool verification\n\nThe 0.1.5 API can verify the four allowlisted executables using their configured absolute paths. It does not accept arbitrary command lines or process arguments. Verification paths are held in Bridge memory only; CrayonShell persists user configuration and must re-verify after Bridge restarts. Format-specific process operations are added by the corresponding chapter-editing stages.\n\n## Current limitations
 
 - A trusted foo_ui_webview2 bootstrap is still required to deliver the local service port and bearer token to the trusted CrayonShell document. Until that bridge is implemented, the API cannot yet be called from CrayonShell.
 - Production/dev CORS and Private Network Access behavior still need verification in the embedded WebView2 runtime.
