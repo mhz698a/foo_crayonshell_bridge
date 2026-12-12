@@ -373,6 +373,23 @@ bool is_mp3_path(const std::wstring& path) noexcept {
         && extension[3] == L'3';
 }
 
+
+bool is_flac_path(const std::wstring& path) noexcept {
+    const auto separator = path.find_last_of(L"\\/");
+    const auto dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos ||
+        (separator != std::wstring::npos && dot < separator)) {
+        return false;
+    }
+    const auto extension = path.substr(dot);
+    return extension.size() == 5
+        && extension[0] == L'.'
+        && (extension[1] == L'f' || extension[1] == L'F')
+        && (extension[2] == L'l' || extension[2] == L'L')
+        && (extension[3] == L'a' || extension[3] == L'A')
+        && (extension[4] == L'c' || extension[4] == L'C');
+}
+
 http::HttpResponse mp3_read_file_error(const id3::ChapterReadResult& result) {
     unsigned int status = 500;
     std::string_view code = "MP3_CHAPTER_READ_FAILED";
@@ -513,6 +530,9 @@ http::HttpResponse ApiController::handle(
         PlaylistTimestampRoute chapter_route{};
         const bool is_chapter_route =
             parse_playlist_chapters_route(request.target, chapter_route);
+        PlaylistTimestampRoute flac_cuesheet_route{};
+        const bool is_flac_cuesheet_route =
+            parse_playlist_flac_cuesheet_route(request.target, flac_cuesheet_route);
 
         std::string_view job_id;
         const bool is_job_route =
@@ -560,6 +580,12 @@ http::HttpResponse ApiController::handle(
                 chapter_route.item_index);
         }
 
+        if (request.method == "GET" && is_flac_cuesheet_route) {
+            return read_playlist_flac_cuesheet(
+                flac_cuesheet_route.playlist_index,
+                flac_cuesheet_route.item_index);
+        }
+
         if (request.method == "PATCH" && is_playlist_route) {
             return schedule_playlist_timestamp_write(
                 request,
@@ -576,7 +602,7 @@ http::HttpResponse ApiController::handle(
         }
 
         if (is_playlist_route || is_volume_route || is_chapter_route ||
-            is_job_route || is_media_tool_job_route ||
+            is_flac_cuesheet_route || is_job_route || is_media_tool_job_route ||
             is_tool_verification_route || is_tool_list_route) {
             return error_response(
                 405, "METHOD_NOT_ALLOWED",
@@ -962,6 +988,69 @@ http::HttpResponse ApiController::read_playlist_chapters(
         body += "]}";
     }
     body += "]}}";
+    return {200, std::move(body)};
+}
+
+
+http::HttpResponse ApiController::read_playlist_flac_cuesheet(
+    std::uint64_t playlist_index,
+    std::uint64_t item_index) const {
+    const auto resolved = resolve_playlist_item_on_main_thread(
+        playlist_index, item_index);
+
+    if (resolved.state != ResolveDispatchState::Completed) {
+        return resolve_error_response(resolved);
+    }
+    if (!resolved.item.success) {
+        return resolve_error_response(resolved);
+    }
+    if (!is_flac_path(resolved.item.physical_path)) {
+        return error_response(
+            422, "UNSUPPORTED_MEDIA_TYPE",
+            "Embedded CUESHEET inspection is available only for local FLAC playlist items.");
+    }
+
+    std::wstring metaflac_path;
+    if (!media_tool_jobs_.get_verified_executable_path(
+            tools::ToolId::Metaflac, metaflac_path)) {
+        return error_response(
+            409, "TOOL_NOT_VERIFIED",
+            "Configure and verify metaflac before inspecting an embedded FLAC CUESHEET.");
+    }
+
+    // The path comes only from the selected foobar2000 playlist row. The
+    // metaflac arguments are selected by the native typed adapter; JavaScript
+    // cannot provide a path, executable name or process arguments.
+    const auto exported = tools::export_flac_cuesheet(
+        metaflac_path, resolved.item.physical_path);
+    if (!exported.success) {
+        const bool too_large =
+            exported.error_code == "FLAC_CUESHEET_TOO_LARGE";
+        const bool invalid_path =
+            exported.error_code == "FLAC_CUESHEET_PATH_INVALID";
+        const unsigned int status = too_large ? 413
+            : invalid_path ? 400
+            : exported.error_code == "UNSUPPORTED_MEDIA_TYPE" ? 422
+            : exported.error_code == "FLAC_CUESHEET_EXPORT_TIMEOUT" ? 504
+            : 422;
+        return error_response(
+            status,
+            exported.error_code.empty()
+                ? "FLAC_CUESHEET_EXPORT_FAILED"
+                : exported.error_code,
+            exported.diagnostic.empty()
+                ? "The embedded FLAC CUESHEET could not be exported."
+                : exported.diagnostic);
+    }
+
+    std::string body =
+        "{\"success\":true,\"data\":{\"playlistIndex\":";
+    body += std::to_string(playlist_index);
+    body += ",\"itemIndex\":";
+    body += std::to_string(item_index);
+    body += ",\"format\":\"flac\",\"status\":\"cuesheet\",\"cuesheetText\":";
+    body += json_quote(exported.cuesheet);
+    body += "}}";
     return {200, std::move(body)};
 }
 
