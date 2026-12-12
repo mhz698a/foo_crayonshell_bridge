@@ -29,7 +29,7 @@ void test_valid_windows_path() {
 void test_unicode_escapes_decode() {
     std::wstring path;
     craybridge::api::ToolVerificationJsonError error{};
-    const bool parsed = craybridge::api::parse_tool_verification_json(
+        R"({"executablePath":"C:\\Tools\\M\u0065taFlac.exe"})", path, error);
         R"({"executablePath":"C:\\Tools\\M\\u0065taFlac.exe"})", path, error);
     expect(parsed, "Unicode JSON escape must be accepted");
     expect(path == L"C:\\Tools\\MetaFlac.exe",
@@ -60,7 +60,7 @@ void test_extra_fields_are_rejected() {
 void test_invalid_escape_is_rejected() {
     std::wstring path;
     craybridge::api::ToolVerificationJsonError error{};
-    const bool parsed = craybridge::api::parse_tool_verification_json(
+        R"({"executablePath":"C:\\Tools\\bad\q.exe"})", path, error);
         R"({"executablePath":"C:\\Tools\\bad\\q.exe"})", path, error);
     expect(!parsed, "unknown JSON escape must be rejected");
 }
