@@ -364,6 +364,33 @@ bool capture_version_output(
         return false;
     }
 
+    HANDLE process_job = ::CreateJobObjectW(nullptr, nullptr);
+    if (!process_job) {
+        error = ::GetLastError();
+        ::DeleteProcThreadAttributeList(attributes);
+        ::CloseHandle(read_pipe);
+        ::CloseHandle(write_pipe);
+        ::CloseHandle(child_stdin);
+        return false;
+    }
+
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits{};
+    job_limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!::SetInformationJobObject(
+            process_job,
+            JobObjectExtendedLimitInformation,
+            &job_limits,
+            sizeof(job_limits))) {
+        error = ::GetLastError();
+        ::CloseHandle(process_job);
+        ::DeleteProcThreadAttributeList(attributes);
+        ::CloseHandle(read_pipe);
+        ::CloseHandle(write_pipe);
+        ::CloseHandle(child_stdin);
+        return false;
+    }
+
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
