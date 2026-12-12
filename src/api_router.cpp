@@ -790,6 +790,9 @@ http::HttpResponse ApiController::get_media_tool_job(
         body += snapshot.rollback_succeeded ? "true" : "false";
         body += ",\"recoveryFileRetained\":";
         body += snapshot.recovery_file_retained ? "true" : "false";
+        body += ",\"recoveryFilePath\":";
+        body += snapshot.recovery_file_path.empty()
+            ? "null" : json_quote(snapshot.recovery_file_path);
         body += "}";
     }
     body += "}}";
