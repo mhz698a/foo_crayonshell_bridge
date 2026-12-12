@@ -478,7 +478,7 @@ bool capture_version_output(
             if (pipe_error == ERROR_BROKEN_PIPE) break;
             if (pipe_error != ERROR_NO_DATA) {
                 error = pipe_error;
-                ::TerminateProcess(process.hProcess, error);
+                ::TerminateJobObject(process_job, error);
                 ::WaitForSingleObject(process.hProcess, 2000);
                 break;
             }
@@ -521,14 +521,14 @@ bool capture_version_output(
 
         if (wait == WAIT_FAILED) {
             error = ::GetLastError();
-            ::TerminateProcess(process.hProcess, error);
+            ::TerminateJobObject(process_job, error);
             ::WaitForSingleObject(process.hProcess, 2000);
             break;
         }
 
         if (::GetTickCount64() - started > kVersionProbeTimeoutMs) {
             timed_out = true;
-            ::TerminateProcess(process.hProcess, ERROR_TIMEOUT);
+            ::TerminateJobObject(process_job, ERROR_TIMEOUT);
             ::WaitForSingleObject(process.hProcess, 2000);
             break;
         }
@@ -547,6 +547,7 @@ bool capture_version_output(
 
     ::CloseHandle(process.hThread);
     ::CloseHandle(process.hProcess);
+    ::CloseHandle(process_job);
     ::CloseHandle(read_pipe);
 
     if (error != ERROR_SUCCESS) return false;
