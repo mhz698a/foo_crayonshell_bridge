@@ -71,6 +71,7 @@ struct ToolVerificationResult {
 [[nodiscard]] FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
     std::wstring_view verified_metaflac_path,
     std::wstring_view temporary_flac_path,
-    std::wstring_view temporary_cuesheet_path) noexcept;
+    std::wstring_view temporary_cuesheet_path,
+    bool replace_existing_cuesheet) noexcept;
 
 } // namespace craybridge::tools

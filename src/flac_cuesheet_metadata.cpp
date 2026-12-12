@@ -362,6 +362,11 @@ CuesheetReadResult read_embedded_cuesheet(
                 (static_cast<std::uint32_t>(stream_info[11]) << 4) |
                 (static_cast<std::uint32_t>(stream_info[12]) >> 4);
             result.cuesheet.sample_rate = packed_rate;
+            result.cuesheet.channels = static_cast<std::uint8_t>(
+                ((stream_info[12] & 0x0eU) >> 1U) + 1U);
+            result.cuesheet.bits_per_sample = static_cast<std::uint8_t>(
+                (((stream_info[12] & 0x01U) << 4U)
+                    | ((stream_info[13] & 0xf0U) >> 4U)) + 1U);
             result.cuesheet.total_samples =
                 (static_cast<std::uint64_t>(stream_info[13] & 0x0fU) << 32) |
                 (static_cast<std::uint64_t>(stream_info[14]) << 24) |
@@ -422,6 +427,8 @@ CuesheetReadResult read_embedded_cuesheet(
                 return result;
             }
             parsed.cuesheet.sample_rate = result.cuesheet.sample_rate;
+            parsed.cuesheet.channels = result.cuesheet.channels;
+            parsed.cuesheet.bits_per_sample = result.cuesheet.bits_per_sample;
             parsed.cuesheet.total_samples = result.cuesheet.total_samples;
             if (parsed.cuesheet.total_samples != 0) {
                 for (std::size_t track_index = 0;

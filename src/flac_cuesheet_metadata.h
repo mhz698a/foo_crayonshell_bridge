@@ -36,6 +36,8 @@ struct EmbeddedCuesheet {
     std::uint64_t lead_in_samples = 0;
     bool is_cd = false;
     std::uint32_t sample_rate = 0;
+    std::uint8_t channels = 0;
+    std::uint8_t bits_per_sample = 0;
     std::uint64_t total_samples = 0;
     std::vector<CuesheetTrack> tracks;
 };

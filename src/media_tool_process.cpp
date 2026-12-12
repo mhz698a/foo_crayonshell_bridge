@@ -777,7 +777,8 @@ FlacCuesheetExportResult export_flac_cuesheet(
 FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
     std::wstring_view verified_metaflac_path,
     std::wstring_view temporary_flac_path,
-    std::wstring_view temporary_cuesheet_path) noexcept {
+    std::wstring_view temporary_cuesheet_path,
+    bool replace_existing_cuesheet) noexcept {
     FlacCuesheetImportResult result{};
 
     if (!is_absolute_windows_path(verified_metaflac_path) ||
@@ -836,7 +837,38 @@ FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
         const std::wstring executable(verified_metaflac_path);
         const std::wstring cue_path(temporary_cuesheet_path);
         const std::wstring flac_path(temporary_flac_path);
-        const std::wstring arguments =
+
+        if (replace_existing_cuesheet) {
+            const std::wstring remove_arguments =
+                L"--preserve-modtime --dont-use-padding --remove --block-type=CUESHEET " +
+                quote_windows_argument(flac_path);
+            std::string remove_diagnostics;
+            bool remove_timed_out = false;
+            bool remove_truncated = false;
+            if (!capture_process_output(
+                    executable, remove_arguments, 8192, 30000,
+                    remove_diagnostics, result.exit_code, result.win32_error,
+                    remove_timed_out, remove_truncated)) {
+                result.has_exit_code = remove_timed_out;
+                result.error_code = remove_timed_out
+                    ? "FLAC_CUESHEET_REMOVE_TIMEOUT"
+                    : "FLAC_CUESHEET_REMOVE_PROCESS_FAILED";
+                result.diagnostic = remove_timed_out
+                    ? "The temporary FLAC CUESHEET removal exceeded its time limit."
+                    : "metaflac could not remove the old CUESHEET from the temporary FLAC copy.";
+                return result;
+            }
+            result.has_exit_code = true;
+            if (result.exit_code != 0) {
+                result.error_code = "FLAC_CUESHEET_REMOVE_FAILED";
+                result.diagnostic = remove_truncated
+                    ? "metaflac rejected removal of the old CUESHEET; diagnostic output was truncated."
+                    : "metaflac rejected removal of the old CUESHEET.";
+                return result;
+            }
+        }
+
+        const std::wstring import_arguments =
             L"--preserve-modtime --no-cued-seekpoints --import-cuesheet-from=" +
             quote_windows_argument(cue_path) + L" " +
             quote_windows_argument(flac_path);
@@ -845,15 +877,9 @@ FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
         bool timed_out = false;
         bool truncated = false;
         if (!capture_process_output(
-                executable,
-                arguments,
-                8192,
-                30000,
-                diagnostics,
-                result.exit_code,
-                result.win32_error,
-                timed_out,
-                truncated)) {
+                executable, import_arguments, 8192, 30000,
+                diagnostics, result.exit_code, result.win32_error,
+                timed_out, truncated)) {
             result.has_exit_code = timed_out;
             result.error_code = timed_out
                 ? "FLAC_CUESHEET_IMPORT_TIMEOUT"

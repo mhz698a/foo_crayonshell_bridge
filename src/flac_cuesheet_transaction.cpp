@@ -350,7 +350,7 @@ bool read_file_snapshot(const std::wstring& path,
 
     if (!last_block || !found_streaminfo ||
         cursor > static_cast<std::uint64_t>(file_size.QuadPart) ||
-        output.cuesheet_count != 1) {
+        output.cuesheet_count > 1) {
         error = ERROR_BAD_FORMAT;
         return false;
     }
@@ -366,10 +366,9 @@ bool read_file_snapshot(const std::wstring& path,
     return true;
 }
 
-bool same_protected_content(const FileSnapshot& before,
-                            const FileSnapshot& after) noexcept {
-    if (before.cuesheet_count != 1 || after.cuesheet_count != 1 ||
-        before.padding_count != after.padding_count ||
+bool same_non_cuesheet_content(const FileSnapshot& before,
+                               const FileSnapshot& after) noexcept {
+    if (before.padding_count != after.padding_count ||
         before.padding_bytes != after.padding_bytes ||
         before.audio_size != after.audio_size ||
         before.protected_blocks.size() != after.protected_blocks.size() ||
@@ -386,6 +385,17 @@ bool same_protected_content(const FileSnapshot& before,
         }
     }
     return true;
+}
+
+bool same_protected_content(const FileSnapshot& before,
+                            const FileSnapshot& after) noexcept {
+    if (before.cuesheet_count != after.cuesheet_count ||
+        !same_non_cuesheet_content(before, after)) {
+        return false;
+    }
+    if (before.cuesheet_count == 0) return true;
+    return before.cuesheet_length == after.cuesheet_length &&
+        before.cuesheet_digest == after.cuesheet_digest;
 }
 
 std::wstring parent_directory(const std::wstring& path) {
@@ -536,8 +546,10 @@ bool normalize_cue_lines(std::string_view input,
             std::string file_type(type);
             std::transform(file_type.begin(), file_type.end(), file_type.begin(),
                 [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-            if (file_type != "WAVE" && file_type != "BINARY") return false;
-            output.emplace_back("FILE <SOURCE> " + file_type);
+            if (file_type != "WAVE" && file_type != "BINARY"
+                && file_type != "FLAC") return false;
+            // FILE path/type are not stored in the native FLAC CUESHEET block.
+            output.emplace_back("FILE <SOURCE>");
             continue;
         }
 
@@ -730,15 +742,27 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
 
         const auto original_cuesheet =
             read_embedded_cuesheet(playlist_resolved_flac_path);
-        if (original_cuesheet.status != CuesheetReadStatus::Success) {
+        const bool has_original_cuesheet =
+            original_cuesheet.status == CuesheetReadStatus::Success;
+        if (!has_original_cuesheet &&
+            original_cuesheet.status != CuesheetReadStatus::NoCuesheet) {
             fail("FLAC_CUESHEET_NOT_AVAILABLE",
-                 "The selected FLAC file does not contain a valid embedded CUESHEET.",
+                 "The selected FLAC does not have a valid readable CUESHEET state.",
                  original_cuesheet.win32_error);
             return result;
         }
-        if (!original_cuesheet.cuesheet.is_cd) {
+
+        const auto& original_stream = original_cuesheet.cuesheet;
+        const bool cd_da_stream =
+            original_stream.sample_rate == 44100 &&
+            (original_stream.channels == 1 || original_stream.channels == 2) &&
+            original_stream.bits_per_sample == 16 &&
+            original_stream.total_samples > 0 &&
+            original_stream.total_samples % 588U == 0;
+        if (!cd_da_stream ||
+            (has_original_cuesheet && !original_stream.is_cd)) {
             fail("FLAC_NON_CDDA_WRITE_UNSUPPORTED",
-                 "Non-CD-DA CUESHEET editing is disabled because CUE text cannot preserve every native sample offset.",
+                 "CUESHEET import requires a 44.1 kHz, 16-bit mono/stereo CD-DA FLAC stream with frame-aligned sample count.",
                  ERROR_NOT_SUPPORTED);
             return result;
         }
@@ -799,7 +823,10 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
         }
 
         const auto imported = tools::import_flac_cuesheet_to_temporary_file(
-            verified_metaflac_path, temporary_flac, temporary_cue);
+            verified_metaflac_path,
+            temporary_flac,
+            temporary_cue,
+            has_original_cuesheet);
         if (!imported.success) {
             fail(imported.error_code.c_str(),
                  imported.diagnostic.c_str(), imported.win32_error);
@@ -807,11 +834,16 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
         }
 
         const auto proposed_native = read_embedded_cuesheet(temporary_flac);
+        const std::uint64_t expected_lead_in = has_original_cuesheet
+            ? original_stream.lead_in_samples
+            : 88200ULL;
         if (proposed_native.status != CuesheetReadStatus::Success ||
             !proposed_native.cuesheet.is_cd ||
-            proposed_native.cuesheet.sample_rate != original_cuesheet.cuesheet.sample_rate ||
-            proposed_native.cuesheet.total_samples != original_cuesheet.cuesheet.total_samples ||
-            proposed_native.cuesheet.lead_in_samples != original_cuesheet.cuesheet.lead_in_samples) {
+            proposed_native.cuesheet.sample_rate != original_stream.sample_rate ||
+            proposed_native.cuesheet.channels != original_stream.channels ||
+            proposed_native.cuesheet.bits_per_sample != original_stream.bits_per_sample ||
+            proposed_native.cuesheet.total_samples != original_stream.total_samples ||
+            proposed_native.cuesheet.lead_in_samples != expected_lead_in) {
             fail("FLAC_CUESHEET_ROUNDTRIP_INVALID",
                  "The imported CUESHEET did not preserve the FLAC stream identity and CD-DA constraints.",
                  proposed_native.win32_error == ERROR_SUCCESS
@@ -832,7 +864,8 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
 
         FileSnapshot temporary_snapshot{};
         if (!read_file_snapshot(temporary_flac, temporary_snapshot, win32_error) ||
-            !same_protected_content(original_snapshot, temporary_snapshot)) {
+            temporary_snapshot.cuesheet_count != 1 ||
+            !same_non_cuesheet_content(original_snapshot, temporary_snapshot)) {
             fail("FLAC_CUESHEET_PROTECTED_DATA_CHANGED",
                  "The temporary FLAC changed the audio stream or a protected metadata block, including SEEKTABLE.",
                  win32_error == ERROR_SUCCESS ? ERROR_INVALID_DATA : win32_error);
