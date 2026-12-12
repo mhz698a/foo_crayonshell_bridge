@@ -51,6 +51,61 @@ void test_tool_id_names_are_stable() {
            "mp4box ID must serialize consistently");
 }
 
+
+void test_flac_cuesheet_export_uses_typed_adapter() {
+    const auto executable = current_executable_path();
+    expect(!executable.empty(),
+           "test executable path must be available for FLAC CUESHEET export");
+    if (executable.empty()) return;
+
+    const auto exported = craybridge::tools::export_flac_cuesheet(
+        executable, L"C:\\Music\\fixture.flac");
+    expect(exported.success,
+           "typed metaflac export must accept the verified process fixture");
+    expect(exported.has_exit_code && exported.exit_code == 0,
+           "successful FLAC CUESHEET export must report exit code zero");
+    expect(exported.cuesheet.find("TRACK 01 AUDIO") != std::string::npos,
+           "export result must contain the CUESHEET track structure");
+    expect(exported.cuesheet.find("INDEX 01 00:00:00") != std::string::npos,
+           "export result must preserve the CUESHEET index text");
+
+    const auto wrong_format = craybridge::tools::export_flac_cuesheet(
+        executable, L"C:\\Music\\fixture.mp3");
+    expect(!wrong_format.success &&
+               wrong_format.error_code == "UNSUPPORTED_MEDIA_TYPE",
+           "typed CUESHEET export must reject non-FLAC playlist paths");
+
+    const auto relative = craybridge::tools::export_flac_cuesheet(
+        executable, L"fixture.flac");
+    expect(!relative.success &&
+               relative.error_code == "FLAC_CUESHEET_PATH_INVALID",
+           "typed CUESHEET export must reject non-absolute playlist paths");
+}
+
+void test_flac_cuesheet_export_rejects_output_over_limit() {
+    const auto executable = current_executable_path();
+    expect(!executable.empty(),
+           "test executable path must be available for FLAC output limit test");
+    if (executable.empty()) return;
+
+    expect(::SetEnvironmentVariableW(
+               L"CRAYONSHELL_TEST_FLAC_CUESHEET_OUTPUT_BYTES", L"20000") != FALSE,
+           "oversized CUESHEET fixture output must be configured");
+    const auto result = craybridge::tools::export_flac_cuesheet(
+        executable, L"C:\\Music\\fixture.flac");
+    ::SetEnvironmentVariableW(
+        L"CRAYONSHELL_TEST_FLAC_CUESHEET_OUTPUT_BYTES", nullptr);
+
+    expect(!result.success,
+           "oversized CUESHEET export must fail closed");
+    expect(result.error_code == "FLAC_CUESHEET_TOO_LARGE",
+           "oversized CUESHEET export must report the bounded output error");
+    expect(result.output_truncated,
+           "oversized CUESHEET export must record that output was truncated");
+    expect(result.cuesheet.empty(),
+           "partial CUESHEET output must never be returned as a valid document");
+}
+
 void test_relative_path_is_rejected_before_process_start() {
     const auto result = craybridge::tools::verify_tool_executable(
         craybridge::tools::ToolId::Metaflac,
@@ -144,6 +199,8 @@ int run_media_tool_process_tests() {
     test_version_probe_launches_and_validates_identity();
     test_version_probe_output_is_bounded_and_drained();
     test_version_probe_times_out_and_terminates_child();
+    test_flac_cuesheet_export_uses_typed_adapter();
+    test_flac_cuesheet_export_rejects_output_over_limit();
     test_relative_path_is_rejected_before_process_start();
 
     if (g_failures != 0) {
