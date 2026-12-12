@@ -886,6 +886,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             if (result.rollback_succeeded) {
                 temporary_files.retain_backup = false;
             }
+            result.recovery_file_retained = !result.rollback_succeeded;
             result.error_code = result.rollback_succeeded
                 ? "FLAC_CUESHEET_COMMIT_ROLLED_BACK"
                 : "FLAC_CUESHEET_ROLLBACK_FAILED";
