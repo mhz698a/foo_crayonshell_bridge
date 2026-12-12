@@ -160,7 +160,7 @@ struct MediaToolJobManager::Impl {
                     job->state = InternalJobState::Succeeded;
                     job->phase = "verified";
                     registered_tools[key] = RegisteredTool{
-                        job->executable_path,
+                        job->result.normalized_executable_path,
                         job->result.version,
                         job->result.architecture,
                         job->tool_epoch
@@ -351,6 +351,25 @@ MediaToolJobCancelStatus MediaToolJobManager::cancel(
         return MediaToolJobCancelStatus::Cancelled;
     } catch (...) {
         return MediaToolJobCancelStatus::NotFound;
+    }
+}
+
+bool MediaToolJobManager::get_verified_executable_path(
+    tools::ToolId tool,
+    std::wstring& output) const noexcept {
+    output.clear();
+    if (!impl_) return false;
+
+    try {
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        const auto found = impl_->registered_tools.find(
+            std::string(tools::tool_id_name(tool)));
+        if (found == impl_->registered_tools.end()) return false;
+        output = found->second.executable_path;
+        return !output.empty();
+    } catch (...) {
+        output.clear();
+        return false;
     }
 }
 
