@@ -3,6 +3,7 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 
