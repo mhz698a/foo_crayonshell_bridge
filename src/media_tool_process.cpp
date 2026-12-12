@@ -266,20 +266,6 @@ std::string extract_version(std::string_view output) {
     return {};
 }
 
-std::string sanitize_output(std::string_view raw) {
-    std::string result;
-    result.reserve((std::min)(raw.size(), kMaximumCapturedOutput));
-    for (const unsigned char ch : raw) {
-        if (result.size() >= kMaximumCapturedOutput) break;
-        if (ch == '\r' || ch == '\n' || ch == '\t' ||
-            (ch >= 0x20 && ch != 0x7f)) {
-            result.push_back(static_cast<char>(ch));
-        } else {
-            result.push_back(' ');
-        }
-    }
-    return result;
-}
 
 bool capture_version_output(
     const std::wstring& executable,
@@ -467,10 +453,15 @@ bool capture_version_output(
                 DWORD received = 0;
                 if (!::ReadFile(read_pipe, buffer.data(), requested,
                                 &received, nullptr)) {
-                    error = ::GetLastError();
-                    ::TerminateJobObject(process_job, error);
-                    ::WaitForSingleObject(process.hProcess, 2000);
-                    break;
+                    const DWORD read_error = ::GetLastError();
+                    if (read_error == ERROR_BROKEN_PIPE) {
+                        pipe_closed = true;
+                    } else {
+                        error = read_error;
+                        ::TerminateJobObject(process_job, error);
+                        ::WaitForSingleObject(process.hProcess, 2000);
+                        break;
+                    }
                 }
                 if (received > 0) {
                     const std::size_t room =
@@ -644,10 +635,7 @@ ToolVerificationResult verify_tool_executable(
 
     if (result.exit_code != 0) {
         result.error_code = "TOOL_VERSION_PROBE_FAILED";
-        result.diagnostic = sanitize_output(raw_output);
-        if (result.diagnostic.empty()) {
-            result.diagnostic = "The version probe returned a non-zero exit code.";
-        }
+        result.diagnostic = "The version probe returned a non-zero exit code.";
         return result;
     }
 
@@ -667,7 +655,7 @@ ToolVerificationResult verify_tool_executable(
     }
 
     result.success = true;
-    result.diagnostic = sanitize_output(raw_output);
+    result.diagnostic = "The executable returned a valid version response.";
     result.error_code.clear();
     return result;
 }
