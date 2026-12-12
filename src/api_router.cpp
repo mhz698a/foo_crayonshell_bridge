@@ -45,51 +45,6 @@ std::string make_error_body(std::string_view code,
 }
 
 
-std::string json_quote(std::string_view value) {
-    std::string output;
-    output.reserve(value.size() + 2);
-    output.push_back('"');
-    constexpr char hex[] = "0123456789abcdef";
-    for (const unsigned char ch : value) {
-        switch (ch) {
-        case '"':
-            output.push_back('\\');
-            output.push_back('"');
-            break;
-        case '\\':
-            output.push_back('\\');
-            output.push_back('\\');
-            break;
-        case '\b':
-            output += "\\b";
-            break;
-        case '\f':
-            output += "\\f";
-            break;
-        case '\n':
-            output += "\\n";
-            break;
-        case '\r':
-            output += "\\r";
-            break;
-        case '\t':
-            output += "\\t";
-            break;
-        default:
-            if (ch < 0x20) {
-                output += "\\u00";
-                output.push_back(hex[(ch >> 4) & 0x0f]);
-                output.push_back(hex[ch & 0x0f]);
-            } else {
-                output.push_back(static_cast<char>(ch));
-            }
-            break;
-        }
-    }
-    output.push_back('"');
-    return output;
-}
-
 http::HttpResponse error_response(unsigned int status,
                                   std::string_view code,
                                   std::string_view message) {
