@@ -68,7 +68,7 @@ int wmain(int argc, wchar_t* argv[]) {
                 }
             }
         }
-        std::cout << '\\n';
+        std::cout << '\n';
         return 0;
     }
     const int timestampResult = run_file_creation_time_tests();
