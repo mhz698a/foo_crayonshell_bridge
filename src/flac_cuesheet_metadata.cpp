@@ -80,8 +80,22 @@ std::string catalog_string(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_catalog(std::span<const std::uint8_t> bytes) noexcept {
+    bool padding_started = false;
+    for (const auto value : bytes) {
+        if (value == 0) {
+            padding_started = true;
+            continue;
+        }
+        if (padding_started || value < 0x20 || value > 0x7e) return false;
+    }
+    return true;
+}
+
+bool valid_isrc(std::span<const std::uint8_t> bytes) noexcept {
+    if (all_zero(bytes)) return true;
     return std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t value) {
-        return value == 0 || (value >= 0x20 && value <= 0x7e);
+        return (value >= '0' && value <= '9')
+            || (value >= 'A' && value <= 'Z');
     });
 }
 
@@ -123,6 +137,7 @@ CuesheetParseResult parse_cuesheet_block(
 
         std::size_t offset = kCuesheetFixedBytes;
         std::set<std::uint8_t> track_numbers;
+        std::uint64_t previous_track_offset = 0;
         parsed.tracks.reserve(track_count);
 
         for (std::size_t track_index = 0;
@@ -141,7 +156,7 @@ CuesheetParseResult parse_cuesheet_block(
 
             const auto isrc_bytes = std::span<const std::uint8_t>(
                 track_bytes + 9, 12);
-            if (!valid_catalog(isrc_bytes)) {
+            if (!valid_isrc(isrc_bytes)) {
                 result.diagnostic = "A FLAC CUESHEET ISRC contains invalid bytes.";
                 return result;
             }
@@ -173,14 +188,19 @@ CuesheetParseResult parse_cuesheet_block(
                 return result;
             }
 
-            if (parsed.is_cd && track.offset_samples % 588U != 0) {
-                result.diagnostic = "A CD-DA CUESHEET track offset is not aligned to 588 samples.";
+            if ((track_index > 0 && track.offset_samples < previous_track_offset)
+                || (parsed.is_cd && track.offset_samples % 588U != 0)) {
+                result.diagnostic = parsed.is_cd
+                    ? "A CD-DA CUESHEET track offset is out of order or not aligned to 588 samples."
+                    : "A FLAC CUESHEET track offset is out of order.";
                 return result;
             }
+            previous_track_offset = track.offset_samples;
 
             track.indexes.reserve(index_count);
             std::set<std::uint8_t> index_numbers;
             std::uint64_t previous_index_offset = 0;
+            std::uint8_t previous_index_number = 0;
             for (std::size_t index = 0; index < index_count; ++index) {
                 if (offset > bytes.size() ||
                     bytes.size() - offset < kCuesheetIndexBytes) {
@@ -194,7 +214,8 @@ CuesheetParseResult parse_cuesheet_block(
                 entry.number = index_bytes[8];
                 if (!all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
                     !index_numbers.insert(entry.number).second ||
-                    (index > 0 && entry.offset_samples < previous_index_offset)) {
+                    (index > 0 && (entry.offset_samples < previous_index_offset
+                        || entry.number <= previous_index_number))) {
                     result.diagnostic = "A FLAC CUESHEET index point is invalid or out of order.";
                     return result;
                 }
@@ -204,6 +225,7 @@ CuesheetParseResult parse_cuesheet_block(
                 }
 
                 previous_index_offset = entry.offset_samples;
+                previous_index_number = entry.number;
                 track.indexes.push_back(entry);
                 offset += kCuesheetIndexBytes;
             }
@@ -395,18 +417,18 @@ CuesheetReadResult read_embedded_cuesheet(
                 result.win32_error = ERROR_BAD_FORMAT;
                 return result;
             }
-            if (parsed.cuesheet.sample_rate != 0 &&
-                parsed.cuesheet.total_samples != 0) {
+            parsed.cuesheet.sample_rate = result.cuesheet.sample_rate;
+            parsed.cuesheet.total_samples = result.cuesheet.total_samples;
+            if (parsed.cuesheet.total_samples != 0) {
                 for (const auto& track : parsed.cuesheet.tracks) {
                     if (track.offset_samples > parsed.cuesheet.total_samples) {
                         result.status = CuesheetReadStatus::MalformedCuesheet;
                         result.win32_error = ERROR_BAD_FORMAT;
+                        result.diagnostic = "A CUESHEET track offset is beyond the FLAC stream length.";
                         return result;
                     }
                 }
             }
-            parsed.cuesheet.sample_rate = result.cuesheet.sample_rate;
-            parsed.cuesheet.total_samples = result.cuesheet.total_samples;
             result.cuesheet = std::move(parsed.cuesheet);
             result.status = CuesheetReadStatus::Success;
             result.win32_error = ERROR_SUCCESS;
