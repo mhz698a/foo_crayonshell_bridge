@@ -773,4 +773,116 @@ FlacCuesheetExportResult export_flac_cuesheet(
     }
 }
 
+
+FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
+    std::wstring_view verified_metaflac_path,
+    std::wstring_view temporary_flac_path,
+    std::wstring_view temporary_cuesheet_path) noexcept {
+    FlacCuesheetImportResult result{};
+
+    if (!is_absolute_windows_path(verified_metaflac_path) ||
+        !is_absolute_windows_path(temporary_flac_path) ||
+        !is_absolute_windows_path(temporary_cuesheet_path)) {
+        result.error_code = "FLAC_CUESHEET_IMPORT_PATH_INVALID";
+        result.diagnostic = "The verified tool and temporary import paths must be absolute Windows paths.";
+        return result;
+    }
+
+    const auto flac_dot = temporary_flac_path.find_last_of(L'.');
+    const auto flac_slash = temporary_flac_path.find_last_of(L"\\/");
+    const auto flac_extension = flac_dot == std::wstring_view::npos
+        ? std::wstring_view{}
+        : temporary_flac_path.substr(flac_dot);
+    const bool is_flac = flac_extension.size() == 5
+        && ::towlower(flac_extension[0]) == L'.'
+        && ::towlower(flac_extension[1]) == L'f'
+        && ::towlower(flac_extension[2]) == L'l'
+        && ::towlower(flac_extension[3]) == L'a'
+        && ::towlower(flac_extension[4]) == L'c';
+
+    const auto cue_dot = temporary_cuesheet_path.find_last_of(L'.');
+    const auto cue_slash = temporary_cuesheet_path.find_last_of(L"\\/");
+    const auto cue_extension = cue_dot == std::wstring_view::npos
+        ? std::wstring_view{}
+        : temporary_cuesheet_path.substr(cue_dot);
+    const bool is_cue = cue_extension.size() == 4
+        && ::towlower(cue_extension[0]) == L'.'
+        && ::towlower(cue_extension[1]) == L'c'
+        && ::towlower(cue_extension[2]) == L'u'
+        && ::towlower(cue_extension[3]) == L'e';
+
+    if (!is_flac || flac_dot < flac_slash ||
+        !is_cue || cue_dot < cue_slash) {
+        result.error_code = "FLAC_CUESHEET_IMPORT_PATH_INVALID";
+        result.diagnostic = "The temporary input files must use .flac and .cue extensions.";
+        return result;
+    }
+
+    const DWORD flac_attributes =
+        ::GetFileAttributesW(std::wstring(temporary_flac_path).c_str());
+    const DWORD cue_attributes =
+        ::GetFileAttributesW(std::wstring(temporary_cuesheet_path).c_str());
+    if (flac_attributes == INVALID_FILE_ATTRIBUTES ||
+        cue_attributes == INVALID_FILE_ATTRIBUTES ||
+        (flac_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+        (cue_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        result.error_code = "FLAC_CUESHEET_IMPORT_FILE_UNAVAILABLE";
+        result.win32_error = ::GetLastError();
+        result.diagnostic = "The temporary FLAC or CUE file is unavailable.";
+        return result;
+    }
+
+    try {
+        const std::wstring executable(verified_metaflac_path);
+        const std::wstring cue_path(temporary_cuesheet_path);
+        const std::wstring flac_path(temporary_flac_path);
+        const std::wstring arguments =
+            L"--import-cuesheet-from=" + quote_windows_argument(cue_path) +
+            L" --no-cued-seekpoints " +
+            quote_windows_argument(flac_path);
+
+        std::string diagnostics;
+        bool timed_out = false;
+        bool truncated = false;
+        if (!capture_process_output(
+                executable,
+                arguments,
+                8192,
+                30000,
+                diagnostics,
+                result.exit_code,
+                result.win32_error,
+                timed_out,
+                truncated)) {
+            result.has_exit_code = timed_out;
+            result.error_code = timed_out
+                ? "FLAC_CUESHEET_IMPORT_TIMEOUT"
+                : "FLAC_CUESHEET_IMPORT_PROCESS_FAILED";
+            result.diagnostic = timed_out
+                ? "The native FLAC CUESHEET import exceeded its time limit."
+                : "The verified metaflac process could not complete the temporary CUESHEET import.";
+            return result;
+        }
+
+        result.has_exit_code = true;
+        if (result.exit_code != 0) {
+            result.error_code = "FLAC_CUESHEET_IMPORT_FAILED";
+            result.diagnostic = truncated
+                ? "metaflac rejected the temporary CUESHEET import; diagnostic output was truncated."
+                : "metaflac rejected the temporary CUESHEET import.";
+            return result;
+        }
+
+        result.success = true;
+        result.diagnostic = truncated
+            ? "The temporary CUESHEET import completed; diagnostic output was truncated."
+            : "The temporary CUESHEET import completed.";
+        return result;
+    } catch (...) {
+        result.error_code = "FLAC_CUESHEET_IMPORT_INTERNAL_ERROR";
+        result.diagnostic = "The Bridge could not allocate resources for the temporary CUESHEET import.";
+        return result;
+    }
+}
+
 } // namespace craybridge::tools
