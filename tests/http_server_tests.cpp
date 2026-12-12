@@ -239,7 +239,7 @@ void test_loopback_server_security_and_lifecycle() {
         "OPTIONS /api/v1/system/health HTTP/1.1\r\n"
         "Host: 127.0.0.1:" + std::to_string(started.port) + "\r\n"
         "Origin: https://foo-ui-webview2.local\r\n"
-        "Access-Control-Request-Method: PATCH\r\n"
+        "Access-Control-Request-Method: POST\r\n"
         "Access-Control-Request-Headers: authorization, content-type\r\n"
         "Access-Control-Request-Private-Network: true\r\n"
         "\r\n";
@@ -248,7 +248,7 @@ void test_loopback_server_security_and_lifecycle() {
     expect(preflight_response.find("HTTP/1.1 204 No Content") == 0,
            "allowed CORS preflight must receive HTTP 204");
     expect(preflight_response.find(
-               "Access-Control-Allow-Methods: GET, PATCH, DELETE") !=
+               "Access-Control-Allow-Methods: GET, POST, PATCH, DELETE") !=
                std::string::npos,
            "preflight must advertise only the API methods");
     expect(preflight_response.find(

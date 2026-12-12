@@ -1,5 +1,7 @@
 #pragma once
 
+#include "media_tool_process.h"
+
 #include <charconv>
 #include <cstdint>
 #include <string_view>
@@ -131,6 +133,63 @@ inline bool is_lower_hex_job_id(std::string_view value) noexcept {
     }
 
     output = parsed;
+    return true;
+}
+
+
+[[nodiscard]] inline bool parse_playlist_flac_cuesheet_route(
+    std::string_view target,
+    PlaylistTimestampRoute& output) noexcept {
+    constexpr std::string_view prefix = "/api/v1/playlists/";
+    constexpr std::string_view item_separator = "/items/";
+    constexpr std::string_view suffix = "/flac-cuesheet";
+
+    if (!target.starts_with(prefix)) return false;
+    target.remove_prefix(prefix.size());
+
+    const auto marker = target.find(item_separator);
+    if (marker == std::string_view::npos) return false;
+
+    const auto playlist_text = target.substr(0, marker);
+    target.remove_prefix(marker + item_separator.size());
+
+    if (!target.ends_with(suffix)) return false;
+    target.remove_suffix(suffix.size());
+    if (target.find('/') != std::string_view::npos) return false;
+
+    PlaylistTimestampRoute parsed{};
+    if (!detail::parse_route_index(playlist_text, parsed.playlist_index) ||
+        !detail::parse_route_index(target, parsed.item_index)) {
+        return false;
+    }
+
+    output = parsed;
+    return true;
+}
+
+[[nodiscard]] inline bool parse_tool_verification_route(
+    std::string_view target,
+    tools::ToolId& output) noexcept {
+    constexpr std::string_view prefix = "/api/v1/tools/";
+    constexpr std::string_view suffix = "/verify";
+    if (!target.starts_with(prefix) || !target.ends_with(suffix)) return false;
+    target.remove_prefix(prefix.size());
+    target.remove_suffix(suffix.size());
+    if (target.empty() || target.find('/') != std::string_view::npos) return false;
+    tools::ToolId parsed{};
+    if (!tools::parse_tool_id(target, parsed)) return false;
+    output = parsed;
+    return true;
+}
+
+[[nodiscard]] inline bool parse_media_tool_job_route(
+    std::string_view target,
+    std::string_view& job_id) noexcept {
+    constexpr std::string_view prefix = "/api/v1/process-jobs/";
+    if (!target.starts_with(prefix)) return false;
+    const auto candidate = target.substr(prefix.size());
+    if (!detail::is_lower_hex_job_id(candidate)) return false;
+    job_id = candidate;
     return true;
 }
 

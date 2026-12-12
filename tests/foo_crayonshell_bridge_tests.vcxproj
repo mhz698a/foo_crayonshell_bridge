@@ -93,6 +93,9 @@
     <ClCompile Include="service_descriptor_tests.cpp" />
     <ClCompile Include="volume_identity_tests.cpp" />
     <ClCompile Include="mp3_id3_chapters_tests.cpp" />
+    <ClCompile Include="tool_verification_json_tests.cpp" />
+    <ClCompile Include="media_tool_process_tests.cpp" />
+    <ClCompile Include="media_tool_job_manager_tests.cpp" />
     <ClCompile Include="..\src\http_request_parser.cpp" />
     <ClCompile Include="..\src\http_server.cpp" />
     <ClCompile Include="..\src\timestamp_update_json.cpp" />
@@ -100,6 +103,14 @@
     <ClCompile Include="..\src\service_descriptor.cpp" />
     <ClCompile Include="..\src\volume_identity.cpp" />
     <ClCompile Include="..\src\mp3_id3_chapters.cpp" />
+    <ClCompile Include="..\src\tool_verification_json.cpp" />
+    <ClCompile Include="..\src\media_tool_process.cpp" />
+    <ClCompile Include="..\src\flac_cuesheet_metadata.cpp" />
+    <ClCompile Include="..\src\flac_cuesheet_transaction.cpp" />
+    <ClCompile Include="..\src\flac_cuesheet_update_json.cpp" />
+    <ClCompile Include="flac_cuesheet_update_json_tests.cpp" />
+    <ClCompile Include="flac_cuesheet_metadata_tests.cpp" />
+    <ClCompile Include="..\src\media_tool_job_manager.cpp" />
     <ClCompile Include="..\vendor\llhttp\src\llhttp.c">
       <CompileAs>CompileAsC</CompileAs>
     </ClCompile>

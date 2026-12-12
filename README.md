@@ -1,6 +1,6 @@
 # foo_crayonshell_bridge
 
-A Windows x86 and x64 foobar2000 component that provides a narrowly scoped local service for CrayonShell file metadata operations.
+A Windows x86 and x64 foobar2000 component that provides a narrowly scoped local service for CrayonShell file metadata and external media-tool verification.
 
 ## Current implementation
 
@@ -12,8 +12,10 @@ The current feature branch contains:
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/volume for a Windows volume GUID resolved from an existing playlist row.
 - GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/chapters for read-only ID3v2.3/2.4 CHAP and CTOC frames in MP3 files.
+- GET /api/v1/playlists/{playlistIndex}/items/{itemIndex}/flac-cuesheet for read-only export of an embedded FLAC CUESHEET through the verified metaflac executable.
 - PATCH /api/v1/playlists/{playlistIndex}/items/{itemIndex}/timestamps for Windows creation, last-access and last-write times.
 - Asynchronous timestamp jobs with bounded workers/queue, opaque job IDs, status polling and queued-only cancellation.
+- A separate bounded external-tool verification manager for metaflac, mkvextract, mkvpropedit and MP4Box, with PE architecture inspection, fixed version probes, process timeouts, status polling and queued-only cancellation.
 - File size in bytes read from Windows `FileStandardInfo`, independently of foobar2000 Title Formatting.
 - Windows ChangeTime reads; ChangeTime writes are explicitly unsupported.
 - Readback of actual timestamp values after writes.
@@ -22,6 +24,16 @@ The current feature branch contains:
 The MP3 chapter reader resolves a native file path only from the foobar2000 playlist row, reads the leading ID3v2 tag with a 16 MiB size limit, and returns CHAP chapter frames plus CTOC navigation order. It does not read or decode the MPEG audio payload. ID3v2.3 and 2.4 are supported; unsupported global unsynchronisation and malformed/oversized tags are reported explicitly.
 
 The component does not accept arbitrary filesystem paths from JavaScript. It resolves a playlist row through foobar2000's SDK main-thread callback queue, captures the physical path internally, and performs Windows file-attribute operations on owned worker threads. The volume endpoint returns only the opaque Windows volume GUID so the frontend can reject cross-volume moves without learning the path or relying on drive letters.
+
+## Embedded FLAC CUESHEET inspection
+
+The read-only GET route resolves the file from the selected foobar2000 playlist row and parses the native metadata block to preserve exact sample offsets, CD-DA state, lead-out marker, ISRC values and index offsets. A CD-DA block is additionally exported as UTF-8 CUE text through the verified metaflac executable with an eight-second deadline and a 16 KiB output cap. Non-CD-DA offsets remain native sample counts and are never rounded to 75 Hz frames. The reader distinguishes files without a CUESHEET from malformed blocks and rejects invalid reserved fields and out-of-range offsets.
+
+The POST route queues transactional editing for CD-DA CUESHEETs only. It accepts only CUESHEET text; the Bridge resolves the target through the selected playlist row and obtains the executable from its verified tool registry. The operation imports to a same-directory temporary FLAC with --preserve-modtime and --no-cued-seekpoints, then verifies the re-exported CUESHEET, STREAMINFO, metadata blocks (including SEEKTABLE, tags and pictures), padding, audio hash and the three writable Windows timestamps before replacing the original. Work is reported through the managed process-job API. Non-CD-DA remains read-only so native sample offsets cannot be rounded into CUE frames.
+
+## External tool verification
+
+The 0.1.5 API can verify the four allowlisted executables using their configured absolute paths. It does not accept arbitrary command lines or process arguments. Verification paths are held in Bridge memory only; CrayonShell persists user configuration and must re-verify after Bridge restarts. Format-specific process operations are added by the corresponding chapter-editing stages.
 
 ## Current limitations
 
