@@ -383,6 +383,82 @@ void test_queue_capacity_running_cancel_and_shutdown() {
            "shutdown must wait for the second running verification to finish");
 }
 
+
+void test_concurrent_verification_supersedes_older_result() {
+    craybridge::api::MediaToolJobManager manager;
+    expect(manager.start(), "manager must start for superseded verification test");
+
+    const auto executable = current_executable_path();
+    expect(!executable.empty(), "test executable path must be available");
+    if (executable.empty()) {
+        manager.stop();
+        return;
+    }
+
+    expect(::SetEnvironmentVariableW(
+               L"CRAYONSHELL_TEST_VERSION_DELAY_MS", L"2200") != FALSE,
+           "first verification delay must be configured");
+
+    std::string older_job;
+    const auto older_submit = manager.submit_verification(
+        craybridge::tools::ToolId::Metaflac, executable, older_job);
+    expect(older_submit == craybridge::api::MediaToolJobSubmitStatus::Accepted,
+           "first verification attempt must be accepted");
+
+    bool older_running = false;
+    const auto running_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < running_deadline) {
+        craybridge::api::MediaToolJobSnapshot snapshot{};
+        if (manager.query(older_job, snapshot) &&
+            snapshot.status == "running") {
+            older_running = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    expect(older_running,
+           "first verification must enter the running state before replacement");
+
+    // Give CreateProcess time to inherit the delayed environment. The second
+    // attempt then starts without the delay and should finish first.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    expect(::SetEnvironmentVariableW(
+               L"CRAYONSHELL_TEST_VERSION_DELAY_MS", nullptr) != FALSE,
+           "second verification must run without the test delay");
+
+    std::string newer_job;
+    const auto newer_submit = manager.submit_verification(
+        craybridge::tools::ToolId::Metaflac, executable, newer_job);
+    expect(newer_submit == craybridge::api::MediaToolJobSubmitStatus::Accepted,
+           "replacement verification attempt must be accepted");
+
+    if (newer_submit == craybridge::api::MediaToolJobSubmitStatus::Accepted) {
+        craybridge::api::MediaToolJobSnapshot newer_snapshot{};
+        expect(wait_for_terminal(manager, newer_job, newer_snapshot),
+               "newer verification must reach a terminal state");
+        expect(newer_snapshot.status == "succeeded",
+               "newer verification attempt must succeed");
+    }
+
+    craybridge::api::MediaToolJobSnapshot older_snapshot{};
+    expect(wait_for_terminal(
+               manager, older_job, older_snapshot, std::chrono::seconds(4)),
+           "older verification must eventually reach a terminal state");
+    expect(older_snapshot.status == "superseded",
+           "older result must not replace a newer verification attempt");
+
+    std::wstring registered_path;
+    expect(manager.get_verified_executable_path(
+               craybridge::tools::ToolId::Metaflac, registered_path),
+           "newer successful verification must remain registered");
+    expect(registered_path == executable,
+           "registered executable must belong to the accepted newer verification");
+
+    ::SetEnvironmentVariableW(L"CRAYONSHELL_TEST_VERSION_DELAY_MS", nullptr);
+    manager.stop();
+}
+
 void test_job_history_is_bounded_and_evicts_oldest_terminal_records() {
     craybridge::api::MediaToolJobManager manager;
     expect(manager.start(), "manager must start for history-retention test");
@@ -444,6 +520,7 @@ int run_media_tool_job_manager_tests() {
     test_invalid_tool_path_is_not_registered();
     test_queued_verification_can_be_cancelled();
     test_queue_capacity_running_cancel_and_shutdown();
+    test_concurrent_verification_supersedes_older_result();
     test_job_history_is_bounded_and_evicts_oldest_terminal_records();
     test_unknown_job_is_not_cancellable();
 
