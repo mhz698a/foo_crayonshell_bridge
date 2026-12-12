@@ -418,6 +418,8 @@ bool MediaToolJobManager::query(
                 job.cuesheet_write_result.rollback_succeeded;
             output.recovery_file_retained =
                 job.cuesheet_write_result.recovery_file_retained;
+            output.recovery_file_path =
+                job.cuesheet_write_result.recovery_file_path;
         }
         return true;
     } catch (...) {
