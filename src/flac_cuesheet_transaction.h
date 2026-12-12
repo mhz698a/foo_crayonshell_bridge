@@ -9,6 +9,7 @@ struct CuesheetWriteResult {
     bool success = false;
     bool rollback_attempted = false;
     bool rollback_succeeded = false;
+    bool recovery_file_retained = false;
     std::string error_code;
     std::string diagnostic;
     std::uint32_t win32_error = 0;
