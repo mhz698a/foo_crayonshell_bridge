@@ -222,7 +222,7 @@ The request returns `202 Accepted` and an opaque process job ID. The path is ret
 
 Returns `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`, along with the tool ID, phase, process exit code, detected version, PE architecture and a bounded diagnostic string when available. Progress is `null` for a version probe because no meaningful percentage can be measured.
 
-Version probes have an eight-second deadline and capture at most 64 KiB of diagnostic output. The Bridge continuously drains the pipe after the output cap is reached to prevent a child process from blocking on a full pipe.
+Version probes have an eight-second deadline and capture at most 64 KiB internally for tool-identity/version parsing. The child process output is never returned through HTTP; callers receive only controlled diagnostic messages, exit/error codes and the parsed version. The Bridge continuously drains the pipe after the output cap is reached to prevent a child process from blocking on a full pipe.
 
 ### DELETE /process-jobs/{jobId}
 
