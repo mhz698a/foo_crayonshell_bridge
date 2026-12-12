@@ -851,6 +851,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
 
         if (!timestamps_ok || !metadata_ok) {
             result.rollback_attempted = true;
+            DWORD rollback_error = ERROR_SUCCESS;
             if (!timestamps_ok) {
                 restore_timestamp_snapshot(
                     playlist_resolved_flac_path,
@@ -860,7 +861,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
 
             if (!::CopyFileW(backup_flac.c_str(),
                               temporary_files.recovery_backup.c_str(), TRUE)) {
-                result.rollback_error = ::GetLastError();
+                rollback_error = ::GetLastError();
             } else if (::ReplaceFileW(
                     playlist_resolved_flac_path.c_str(),
                     backup_flac.c_str(),
@@ -872,16 +873,17 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                     same_file_snapshot(
                         playlist_resolved_flac_path,
                         original_snapshot,
-                        result.rollback_error);
+                        rollback_error);
                 if (result.rollback_succeeded) {
                     result.rollback_succeeded = restore_timestamp_snapshot(
                         playlist_resolved_flac_path,
                         original_times.timestamps,
-                        result.rollback_error);
+                        rollback_error);
                 }
             } else {
-                result.rollback_error = ::GetLastError();
+                rollback_error = ::GetLastError();
             }
+            result.rollback_error = static_cast<std::uint32_t>(rollback_error);
 
             if (result.rollback_succeeded) {
                 temporary_files.retain_backup = false;
