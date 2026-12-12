@@ -267,9 +267,11 @@ std::string extract_version(std::string_view output) {
 }
 
 
-bool capture_version_output(
+bool capture_process_output(
     const std::wstring& executable,
-    const std::wstring& argument,
+    std::wstring_view arguments,
+    std::size_t maximum_captured_output,
+    ULONGLONG timeout_ms,
     std::string& output,
     std::uint32_t& exit_code,
     std::uint32_t& error,
@@ -388,7 +390,7 @@ bool capture_version_output(
     PROCESS_INFORMATION process{};
     std::wstring command_line =
         quote_windows_argument(executable) + L" " +
-        quote_windows_argument(argument);
+        std::wstring(arguments);
 
     const BOOL created = ::CreateProcessW(
         executable.c_str(),
@@ -465,8 +467,8 @@ bool capture_version_output(
                 }
                 if (received > 0) {
                     const std::size_t room =
-                        output.size() < kMaximumCapturedOutput
-                            ? kMaximumCapturedOutput - output.size() : 0;
+                        output.size() < maximum_captured_output
+                            ? maximum_captured_output - output.size() : 0;
                     const std::size_t copied = (std::min)(
                         room, static_cast<std::size_t>(received));
                     output.append(buffer.data(), copied);
@@ -510,8 +512,8 @@ bool capture_version_output(
                 }
 
                 const std::size_t room =
-                    output.size() < kMaximumCapturedOutput
-                        ? kMaximumCapturedOutput - output.size() : 0;
+                    output.size() < maximum_captured_output
+                        ? maximum_captured_output - output.size() : 0;
                 const std::size_t copied = (std::min)(
                     room, static_cast<std::size_t>(received));
                 output.append(buffer.data(), copied);
@@ -527,7 +529,7 @@ bool capture_version_output(
             break;
         }
 
-        if (::GetTickCount64() - started > kVersionProbeTimeoutMs) {
+        if (::GetTickCount64() - started > timeout_ms) {
             timed_out = true;
             ::TerminateJobObject(process_job, ERROR_TIMEOUT);
             ::WaitForSingleObject(process.hProcess, 2000);
@@ -613,9 +615,13 @@ ToolVerificationResult verify_tool_executable(
 
     std::string raw_output;
     bool timed_out = false;
-    if (!capture_version_output(
+    const auto version_argument_text =
+        quote_windows_argument(version_argument(tool));
+    if (!capture_process_output(
             normalized_path,
-            version_argument(tool),
+            version_argument_text,
+            kMaximumCapturedOutput,
+            kVersionProbeTimeoutMs,
             raw_output,
             result.exit_code,
             result.win32_error,
@@ -658,6 +664,104 @@ ToolVerificationResult verify_tool_executable(
     result.diagnostic = "The executable returned a valid version response.";
     result.error_code.clear();
     return result;
+}
+
+
+FlacCuesheetExportResult export_flac_cuesheet(
+    std::wstring_view verified_metaflac_path,
+    std::wstring_view playlist_resolved_flac_path) noexcept {
+    FlacCuesheetExportResult result{};
+
+    if (verified_metaflac_path.empty() ||
+        !is_absolute_windows_path(verified_metaflac_path) ||
+        playlist_resolved_flac_path.empty() ||
+        !is_absolute_windows_path(playlist_resolved_flac_path)) {
+        result.error_code = "FLAC_CUESHEET_PATH_INVALID";
+        result.diagnostic = "The verified tool or playlist-resolved FLAC path is invalid.";
+        return result;
+    }
+
+    const auto separator = playlist_resolved_flac_path.find_last_of(L"\\/");
+    const auto dot = playlist_resolved_flac_path.find_last_of(L'.');
+    if (dot == std::wstring_view::npos ||
+        (separator != std::wstring_view::npos && dot < separator) ||
+        playlist_resolved_flac_path.substr(dot) != L".flac" &&
+        playlist_resolved_flac_path.substr(dot) != L".FLAC") {
+        result.error_code = "UNSUPPORTED_MEDIA_TYPE";
+        result.diagnostic = "CUESHEET export is available only for FLAC playlist items.";
+        return result;
+    }
+
+    try {
+        const std::wstring executable(verified_metaflac_path);
+        const std::wstring media_path(playlist_resolved_flac_path);
+        const std::wstring arguments =
+            L"--no-utf8-convert --export-cuesheet-to=- " +
+            quote_windows_argument(media_path);
+
+        bool timed_out = false;
+        if (!capture_process_output(
+                executable,
+                arguments,
+                kMaximumFlacCuesheetOutput,
+                kVersionProbeTimeoutMs,
+                result.cuesheet,
+                result.exit_code,
+                result.win32_error,
+                timed_out,
+                result.output_truncated)) {
+            result.has_exit_code = timed_out;
+            result.error_code = timed_out
+                ? "FLAC_CUESHEET_EXPORT_TIMEOUT"
+                : "FLAC_CUESHEET_PROCESS_FAILED";
+            result.diagnostic = timed_out
+                ? "The FLAC CUESHEET export exceeded its time limit."
+                : "The verified metaflac process could not complete the CUESHEET export.";
+            result.cuesheet.clear();
+            return result;
+        }
+
+        result.has_exit_code = true;
+        if (result.output_truncated) {
+            result.error_code = "FLAC_CUESHEET_TOO_LARGE";
+            result.diagnostic = "The exported CUESHEET exceeds the Bridge response limit.";
+            result.cuesheet.clear();
+            return result;
+        }
+        if (result.exit_code != 0) {
+            result.error_code = "FLAC_CUESHEET_EXPORT_FAILED";
+            result.diagnostic = "metaflac could not export a CUESHEET from the selected FLAC file.";
+            result.cuesheet.clear();
+            return result;
+        }
+        if (result.cuesheet.empty()) {
+            result.error_code = "FLAC_CUESHEET_EMPTY";
+            result.diagnostic = "metaflac returned an empty CUESHEET document.";
+            return result;
+        }
+
+        if (::MultiByteToWideChar(
+                CP_UTF8,
+                MB_ERR_INVALID_CHARS,
+                result.cuesheet.data(),
+                static_cast<int>(result.cuesheet.size()),
+                nullptr,
+                0) == 0) {
+            result.error_code = "FLAC_CUESHEET_ENCODING_INVALID";
+            result.diagnostic = "metaflac returned CUESHEET data that is not valid UTF-8.";
+            result.cuesheet.clear();
+            return result;
+        }
+
+        result.success = true;
+        result.diagnostic = "The embedded FLAC CUESHEET was exported successfully.";
+        return result;
+    } catch (...) {
+        result.cuesheet.clear();
+        result.error_code = "FLAC_CUESHEET_INTERNAL_ERROR";
+        result.diagnostic = "The Bridge could not allocate resources for the CUESHEET export.";
+        return result;
+    }
 }
 
 } // namespace craybridge::tools
