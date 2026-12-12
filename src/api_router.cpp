@@ -17,6 +17,7 @@
 #include "media_tool_process.h"
 #include "volume_identity.h"
 #include "mp3_id3_chapters.h"
+#include "flac_cuesheet_metadata.h"
 #include "version.h"
 
 #include <Windows.h>
@@ -993,6 +994,7 @@ http::HttpResponse ApiController::read_playlist_chapters(
 }
 
 
+
 http::HttpResponse ApiController::read_playlist_flac_cuesheet(
     std::uint64_t playlist_index,
     std::uint64_t item_index) const {
@@ -1011,47 +1013,114 @@ http::HttpResponse ApiController::read_playlist_flac_cuesheet(
             "Embedded CUESHEET inspection is available only for local FLAC playlist items.");
     }
 
-    std::wstring metaflac_path;
-    if (!media_tool_jobs_.get_verified_executable_path(
-            tools::ToolId::Metaflac, metaflac_path)) {
-        return error_response(
-            409, "TOOL_NOT_VERIFIED",
-            "Configure and verify metaflac before inspecting an embedded FLAC CUESHEET.");
+    // Read the native block first. This preserves exact sample offsets and
+    // distinguishes CD-DA from non-CD-DA before any conversion to CUE text.
+    const auto native = flac::read_embedded_cuesheet(resolved.item.physical_path);
+    if (native.status == flac::CuesheetReadStatus::NoCuesheet) {
+        return {
+            200,
+            "{\"success\":true,\"data\":{\"playlistIndex\":" +
+                std::to_string(playlist_index) +
+                ",\"itemIndex\":" + std::to_string(item_index) +
+                ",\"format\":\"flac\",\"status\":\"no-cuesheet\"}}"
+        };
     }
-
-    // The path comes only from the selected foobar2000 playlist row. The
-    // metaflac arguments are selected by the native typed adapter; JavaScript
-    // cannot provide a path, executable name or process arguments.
-    const auto exported = tools::export_flac_cuesheet(
-        metaflac_path, resolved.item.physical_path);
-    if (!exported.success) {
-        const bool too_large =
-            exported.error_code == "FLAC_CUESHEET_TOO_LARGE";
-        const bool invalid_path =
-            exported.error_code == "FLAC_CUESHEET_PATH_INVALID";
-        const unsigned int status = too_large ? 413
-            : invalid_path ? 400
-            : exported.error_code == "UNSUPPORTED_MEDIA_TYPE" ? 422
-            : exported.error_code == "FLAC_CUESHEET_EXPORT_TIMEOUT" ? 504
-            : 422;
+    if (native.status != flac::CuesheetReadStatus::Success) {
+        const bool missing =
+            native.win32_error == ERROR_FILE_NOT_FOUND ||
+            native.win32_error == ERROR_PATH_NOT_FOUND;
+        const bool denied = native.win32_error == ERROR_ACCESS_DENIED;
+        const unsigned int status = missing ? 404 : denied ? 403 : 422;
+        const char* code = flac::cuesheet_read_status_name(native.status);
         return error_response(
             status,
-            exported.error_code.empty()
-                ? "FLAC_CUESHEET_EXPORT_FAILED"
-                : exported.error_code,
-            exported.diagnostic.empty()
-                ? "The embedded FLAC CUESHEET could not be exported."
-                : exported.diagnostic);
+            code,
+            native.diagnostic.empty()
+                ? "The native FLAC CUESHEET metadata block is invalid or unavailable."
+                : native.diagnostic);
     }
 
+    std::string cuesheet_text_json = "null";
+    if (native.cuesheet.is_cd) {
+        std::wstring metaflac_path;
+        if (!media_tool_jobs_.get_verified_executable_path(
+                tools::ToolId::Metaflac, metaflac_path)) {
+            return error_response(
+                409, "TOOL_NOT_VERIFIED",
+                "Configure and verify metaflac before exporting a CD-DA FLAC CUESHEET.");
+        }
+
+        const auto exported = tools::export_flac_cuesheet(
+            metaflac_path, resolved.item.physical_path);
+        if (!exported.success) {
+            const bool too_large =
+                exported.error_code == "FLAC_CUESHEET_TOO_LARGE";
+            const bool invalid_path =
+                exported.error_code == "FLAC_CUESHEET_PATH_INVALID";
+            const unsigned int status = too_large ? 413
+                : invalid_path ? 400
+                : exported.error_code == "UNSUPPORTED_MEDIA_TYPE" ? 422
+                : exported.error_code == "FLAC_CUESHEET_EXPORT_TIMEOUT" ? 504
+                : 422;
+            return error_response(
+                status,
+                exported.error_code.empty()
+                    ? "FLAC_CUESHEET_EXPORT_FAILED"
+                    : exported.error_code,
+                exported.diagnostic.empty()
+                    ? "metaflac could not export the CD-DA FLAC CUESHEET."
+                    : exported.diagnostic);
+        }
+        cuesheet_text_json = json_quote(exported.cuesheet);
+    }
+
+    const auto& cuesheet = native.cuesheet;
     std::string body =
         "{\"success\":true,\"data\":{\"playlistIndex\":";
     body += std::to_string(playlist_index);
     body += ",\"itemIndex\":";
     body += std::to_string(item_index);
-    body += ",\"format\":\"flac\",\"status\":\"cuesheet\",\"cuesheetText\":";
-    body += json_quote(exported.cuesheet);
-    body += "}}";
+    body += ",\"format\":\"flac\",\"status\":\"cuesheet\",\"isCd\":";
+    body += cuesheet.is_cd ? "true" : "false";
+    body += ",\"leadInSamples\":";
+    body += json_quote(std::to_string(cuesheet.lead_in_samples));
+    body += ",\"sampleRate\":";
+    body += std::to_string(cuesheet.sample_rate);
+    body += ",\"totalSamples\":";
+    body += json_quote(std::to_string(cuesheet.total_samples));
+    body += ",\"mediaCatalogNumber\":";
+    body += json_quote(cuesheet.media_catalog_number);
+    body += ",\"cuesheetText\":";
+    body += cuesheet_text_json;
+    body += ",\"tracks\":[";
+    for (std::size_t track_index = 0;
+         track_index < cuesheet.tracks.size();
+         ++track_index) {
+        if (track_index != 0) body += ",";
+        const auto& track = cuesheet.tracks[track_index];
+        body += "{\"number\":";
+        body += std::to_string(track.number);
+        body += ",\"offsetSamples\":";
+        body += json_quote(std::to_string(track.offset_samples));
+        body += ",\"isrc\":";
+        body += json_quote(track.isrc);
+        body += ",\"nonAudio\":";
+        body += track.non_audio ? "true" : "false";
+        body += ",\"preEmphasis\":";
+        body += track.pre_emphasis ? "true" : "false";
+        body += ",\"indexes\":[";
+        for (std::size_t index = 0; index < track.indexes.size(); ++index) {
+            if (index != 0) body += ",";
+            body += "{\"number\":";
+            body += std::to_string(track.indexes[index].number);
+            body += ",\"offsetSamples\":";
+            body += json_quote(std::to_string(
+                track.indexes[index].offset_samples));
+            body += "}";
+        }
+        body += "]}";
+    }
+    body += "]}}";
     return {200, std::move(body)};
 }
 
