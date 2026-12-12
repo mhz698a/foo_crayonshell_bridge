@@ -52,16 +52,32 @@ std::string json_quote(std::string_view value) {
     constexpr char hex[] = "0123456789abcdef";
     for (const unsigned char ch : value) {
         switch (ch) {
-        case '"': output += "\\\""; break;
-        case '\\\\': output += "\\\\\\\\"; break;
-        case '\\b': output += "\\\\b"; break;
-        case '\\f': output += "\\\\f"; break;
-        case '\\n': output += "\\\\n"; break;
-        case '\\r': output += "\\\\r"; break;
-        case '\\t': output += "\\\\t"; break;
+        case '"':
+            output.push_back('\\');
+            output.push_back('"');
+            break;
+        case '\\':
+            output.push_back('\\');
+            output.push_back('\\');
+            break;
+        case '\b':
+            output += "\\b";
+            break;
+        case '\f':
+            output += "\\f";
+            break;
+        case '\n':
+            output += "\\n";
+            break;
+        case '\r':
+            output += "\\r";
+            break;
+        case '\t':
+            output += "\\t";
+            break;
         default:
             if (ch < 0x20) {
-                output += "\\\\u00";
+                output += "\\u00";
                 output.push_back(hex[(ch >> 4) & 0x0f]);
                 output.push_back(hex[ch & 0x0f]);
             } else {
