@@ -72,6 +72,12 @@ public:
             output.clear();
             return fail(error, ToolVerificationJsonError::InvalidExecutablePath);
         }
+        for (const wchar_t ch : output) {
+            if (ch == L'\\0' || ch < 0x20 || ch == 0x7f) {
+                output.clear();
+                return fail(error, ToolVerificationJsonError::InvalidExecutablePath);
+            }
+        }
 
         error = ToolVerificationJsonError::None;
         return true;
