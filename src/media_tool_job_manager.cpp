@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
