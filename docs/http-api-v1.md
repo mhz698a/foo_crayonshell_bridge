@@ -241,6 +241,37 @@ The native reader rejects malformed metadata blocks, duplicate CUESHEET blocks, 
 
 This route is read-only. It does not import a CUESHEET, modify metadata blocks, regenerate SEEKTABLE entries or write file timestamps. Transactional FLAC CUESHEET editing is a separate operation and must verify the preserved non-CUESHEET blocks, SEEKTABLE, audio stream and Windows timestamps before reporting success.
 
+### POST /playlists/{playlistIndex}/items/{itemIndex}/flac-cuesheet
+
+Queues a transactional update for an embedded **CD-DA** FLAC CUESHEET. The body accepts exactly one field; callers cannot supply a physical path, executable or process arguments:
+
+    {
+      "cuesheetText": "FILE \"album.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+    }
+
+The operation returns HTTP 202:
+
+    {
+      "success": true,
+      "data": {
+        "jobId": "opaque-32-character-id",
+        "toolId": "metaflac",
+        "operation": "edit-flac-cuesheet",
+        "status": "queued",
+        "phase": "queued",
+        "progressPercent": null,
+        "statusUrl": "/api/v1/process-jobs/opaque-32-character-id"
+      }
+    }
+
+Poll GET /api/v1/process-jobs/{jobId} for the terminal result. A successful result has success: true. A failed result includes errorCode, diagnostic, rollbackAttempted, rollbackSucceeded and recoveryFileRetained. A recovery file is retained when rollback cannot be verified; do not submit another edit until the file state has been inspected.
+
+The endpoint resolves the file from the selected playlist row on foobar2000's main thread, requires metaflac to be configured and verified in the running Bridge instance, and accepts only a local FLAC file with a valid CD-DA CUESHEET. Non-CD-DA CUESHEET editing is rejected with FLAC_NON_CDDA_WRITE_UNSUPPORTED; its native sample offsets remain readable but are not rounded into CUE frames.
+
+The Bridge imports only into a same-directory temporary FLAC using fixed arguments (--preserve-modtime --no-cued-seekpoints --import-cuesheet-from=...). Before replacement it re-exports and compares the proposed CUESHEET, verifies the audio stream hash, STREAMINFO, all non-CUESHEET metadata blocks (including SEEKTABLE, tags and pictures), padding and the three writable Windows timestamps (creation, last access and last write). The original is replaced with a Windows replace operation only after these checks. A post-replacement verification failure triggers rollback; the backup is retained when rollback cannot be confirmed. Windows ChangeTime is not writable through SetFileTime and is not part of the three-date restoration contract.
+
+The native FLAC CUESHEET block does not contain CUE text fields such as TITLE, PERFORMER or SONGWRITER. The editor must not present those as FLAC-native fields or silently move them into a different metadata block.
+
 ## External tool registry and verification
 
 ### GET /tools
