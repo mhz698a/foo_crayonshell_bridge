@@ -183,7 +183,19 @@ When the component shuts down, queued jobs are marked cancelled. A filesystem op
 
 ### GET /playlists/{playlistIndex}/items/{itemIndex}/flac-cuesheet
 
-Exports the embedded FLAC CUESHEET for the selected playlist row:
+Reads the native CUESHEET metadata block for the selected local FLAC playlist row. When no block is present, the route returns an explicit empty state:
+
+    {
+      "success": true,
+      "data": {
+        "playlistIndex": 0,
+        "itemIndex": 4,
+        "format": "flac",
+        "status": "no-cuesheet"
+      }
+    }
+
+When a CUESHEET exists, native metadata is returned without converting its offsets to a generic time unit:
 
     {
       "success": true,
@@ -192,15 +204,42 @@ Exports the embedded FLAC CUESHEET for the selected playlist row:
         "itemIndex": 4,
         "format": "flac",
         "status": "cuesheet",
-        "cuesheetText": "FILE \"album.flac\" WAVE\nTRACK 01 AUDIO\n..."
+        "isCd": false,
+        "leadInSamples": "0",
+        "sampleRate": 48000,
+        "totalSamples": "4800000",
+        "mediaCatalogNumber": "",
+        "cuesheetText": null,
+        "tracks": [
+          {
+            "number": 1,
+            "offsetSamples": "12345",
+            "isrc": "",
+            "nonAudio": false,
+            "preEmphasis": false,
+            "indexes": [
+              { "number": 1, "offsetSamples": "123" }
+            ]
+          },
+          {
+            "number": 255,
+            "offsetSamples": "4800000",
+            "isrc": "",
+            "nonAudio": false,
+            "preEmphasis": false,
+            "indexes": []
+          }
+        ]
       }
     }
 
-The Bridge resolves the physical file from the playlist row on foobar2000's main thread. It accepts only a local .flac item and requires the configured metaflac executable to have been verified in the current Bridge process. The native adapter invokes a fixed read-only export (--no-utf8-convert --export-cuesheet-to=-); the client cannot provide an executable, path or process arguments.
+The Bridge resolves the physical file from the selected foobar2000 playlist row on the main thread. The endpoint accepts only local .flac items; it does not accept a caller-supplied path. The native reader parses the FLAC metadata block chain and CUESHEET block directly, and extracts the sample rate and total sample count from STREAMINFO. Sample offsets and 64-bit sample counts are decimal strings so JavaScript cannot round them.
 
-The export has an eight-second process deadline and a 16 KiB output cap. Output must be valid UTF-8. The executable path and physical media path are never returned by the endpoint. A missing/invalid CUESHEET, unavailable tool, unsupported playlist item, failed child process, timeout or oversized output is returned as an explicit error; partial output is never treated as a document.
+For CD-DA CUESHEET blocks, the Bridge additionally exports the CUE representation using the already verified metaflac executable and a fixed read-only operation (--no-utf8-convert --export-cuesheet-to=-). CD-DA track and index offsets must be aligned to 588 samples (44.1 kHz / 75 frames per second). For non-CD-DA blocks, cuesheetText is null; the native sample offsets are returned unchanged and must not be rounded into 75 Hz frames. Lead-out track 170 is required for CD-DA; track 255 is required for non-CD-DA.
 
-This route is read-only. It does not import a CUESHEET, modify metadata blocks, regenerate SEEKTABLE entries or write file timestamps. Transactional FLAC CUESHEET editing is a separate operation and must verify the preserved metadata blocks, audio payload and Windows timestamps before reporting success.
+The native reader rejects malformed metadata blocks, duplicate CUESHEET blocks, non-zero reserved bits, invalid lead-out tracks, invalid index ordering and offsets beyond the STREAMINFO sample count. A read failure is never converted to an empty chapter list.
+
+This route is read-only. It does not import a CUESHEET, modify metadata blocks, regenerate SEEKTABLE entries or write file timestamps. Transactional FLAC CUESHEET editing is a separate operation and must verify the preserved non-CUESHEET blocks, SEEKTABLE, audio stream and Windows timestamps before reporting success.
 
 ## External tool registry and verification
 
