@@ -428,6 +428,8 @@ bool capture_version_output(
             if (pipe_error == ERROR_BROKEN_PIPE) break;
             if (pipe_error != ERROR_NO_DATA) {
                 error = pipe_error;
+                ::TerminateProcess(process.hProcess, error);
+                ::WaitForSingleObject(process.hProcess, 2000);
                 break;
             }
         }
@@ -469,6 +471,8 @@ bool capture_version_output(
 
         if (wait == WAIT_FAILED) {
             error = ::GetLastError();
+            ::TerminateProcess(process.hProcess, error);
+            ::WaitForSingleObject(process.hProcess, 2000);
             break;
         }
 
