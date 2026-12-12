@@ -462,8 +462,14 @@ bool capture_version_output(
                 const DWORD requested = (std::min)(
                     available, static_cast<DWORD>(buffer.size()));
                 DWORD received = 0;
-                if (::ReadFile(read_pipe, buffer.data(), requested,
-                               &received, nullptr) && received > 0) {
+                if (!::ReadFile(read_pipe, buffer.data(), requested,
+                                &received, nullptr)) {
+                    error = ::GetLastError();
+                    ::TerminateJobObject(process_job, error);
+                    ::WaitForSingleObject(process.hProcess, 2000);
+                    break;
+                }
+                if (received > 0) {
                     const std::size_t room =
                         output.size() < kMaximumCapturedOutput
                             ? kMaximumCapturedOutput - output.size() : 0;
