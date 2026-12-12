@@ -23,10 +23,10 @@ int wmain(int argc, wchar_t* argv[]) {
         std::wstring_view(argv[1]) == L"--no-utf8-convert" &&
         std::wstring_view(argv[2]) == L"--export-cuesheet-to=-") {
         std::cout
-            << "FILE \\"fixture.flac\\" WAVE\\n"
-            << "  TRACK 01 AUDIO\\n"
-            << "    TITLE \\"Fixture Track\\"\\n"
-            << "    INDEX 01 00:00:00\\n";
+            << "FILE \"fixture.flac\" WAVE\n"
+            << "  TRACK 01 AUDIO\n"
+            << "    TITLE \"Fixture Track\"\n"
+            << "    INDEX 01 00:00:00\n";
 
         wchar_t outputText[16]{};
         const DWORD outputLength = ::GetEnvironmentVariableW(
