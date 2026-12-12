@@ -175,7 +175,7 @@ void test_flac_cuesheet_import_uses_fixed_safe_arguments() {
            "successful CUESHEET replacement must report exit code zero");
 
     const auto invalid = craybridge::tools::import_flac_cuesheet_to_temporary_file(
-        executable, temporary_flac, L"relative.cue");
+        executable, temporary_flac, L"relative.cue", false);
     expect(!invalid.success &&
                invalid.error_code == "FLAC_CUESHEET_IMPORT_PATH_INVALID",
            "relative CUE paths must be rejected before process launch");
