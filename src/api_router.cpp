@@ -667,6 +667,158 @@ http::HttpResponse ApiController::health() const {
     return {200, std::move(body)};
 }
 
+http::HttpResponse ApiController::list_verified_tools() const {
+    const auto verified = media_tool_jobs_.verified_tools();
+    std::string body = "{\"success\":true,\"data\":{\"tools\":[";
+    bool first = true;
+    for (const auto& item : verified) {
+        if (!first) body += ",";
+        first = false;
+        body += "{\"id\":" + json_quote(item.tool_id);
+        body += ",\"verified\":";
+        body += item.verified ? "true" : "false";
+        body += ",\"version\":";
+        body += item.verified ? json_quote(item.version) : "null";
+        body += ",\"architecture\":";
+        body += item.verified ? json_quote(item.architecture) : "null";
+        body += "}";
+    }
+    body += "]}}";
+    return {200, std::move(body)};
+}
+
+http::HttpResponse ApiController::schedule_tool_verification(
+    const http::Request& request,
+    tools::ToolId tool) {
+    if (!has_json_content_type(request)) {
+        return error_response(
+            415, "UNSUPPORTED_MEDIA_TYPE",
+            "Tool verification requires Content-Type application/json.");
+    }
+
+    std::wstring executable_path;
+    ToolVerificationJsonError parse_error{};
+    if (!parse_tool_verification_json(
+            request.body, executable_path, parse_error)) {
+        switch (parse_error) {
+        case ToolVerificationJsonError::MissingExecutablePath:
+            return error_response(
+                400, "EXECUTABLE_PATH_REQUIRED",
+                "The request must contain executablePath.");
+        case ToolVerificationJsonError::InvalidExecutablePath:
+            return error_response(
+                400, "EXECUTABLE_PATH_INVALID",
+                "The executablePath value is invalid.");
+        case ToolVerificationJsonError::UnsupportedField:
+            return error_response(
+                400, "UNSUPPORTED_REQUEST_FIELD",
+                "The request contains an unsupported field.");
+        case ToolVerificationJsonError::InvalidJson:
+        default:
+            return error_response(
+                400, "INVALID_JSON_BODY",
+                "The request body is not a valid tool verification object.");
+        }
+    }
+
+    std::string job_id;
+    const auto submitted = media_tool_jobs_.submit_verification(
+        tool, std::move(executable_path), job_id);
+
+    switch (submitted) {
+    case MediaToolJobSubmitStatus::QueueFull:
+        return error_response(
+            503, "PROCESS_JOB_QUEUE_FULL",
+            "The external tool verification queue is full.");
+    case MediaToolJobSubmitStatus::ServiceStopping:
+        return error_response(
+            503, "SERVICE_STOPPING",
+            "The local metadata service is stopping.");
+    case MediaToolJobSubmitStatus::IdentifierFailure:
+        return error_response(
+            500, "PROCESS_JOB_IDENTIFIER_FAILURE",
+            "A secure process job identifier could not be generated.");
+    case MediaToolJobSubmitStatus::InternalError:
+        return error_response(
+            500, "PROCESS_JOB_SUBMISSION_FAILED",
+            "The external tool verification could not be queued.");
+    case MediaToolJobSubmitStatus::Accepted:
+        break;
+    }
+
+    std::string body =
+        "{\"success\":true,\"data\":{\"jobId\":" +
+        json_quote(job_id) +
+        ",\"toolId\":" + json_quote(tools::tool_id_name(tool)) +
+        ",\"status\":\"queued\",\"phase\":\"queued\","
+        "\"progressPercent\":null,\"statusUrl\":";
+    body += json_quote("/api/v1/process-jobs/" + job_id);
+    body += "}}";
+    return {202, std::move(body)};
+}
+
+http::HttpResponse ApiController::get_media_tool_job(
+    std::string_view job_id) const {
+    MediaToolJobSnapshot snapshot{};
+    if (!media_tool_jobs_.query(job_id, snapshot)) {
+        return error_response(
+            404, "PROCESS_JOB_NOT_FOUND",
+            "The requested media tool job does not exist or has expired.");
+    }
+
+    std::string body =
+        "{\"success\":true,\"data\":{\"jobId\":" +
+        json_quote(snapshot.id) +
+        ",\"toolId\":" + json_quote(snapshot.tool_id) +
+        ",\"status\":" + json_quote(snapshot.status) +
+        ",\"phase\":" + json_quote(snapshot.phase) +
+        ",\"progressPercent\":null";
+
+    if (snapshot.has_result) {
+        body += ",\"result\":{\"success\":";
+        body += snapshot.success ? "true" : "false";
+        body += ",\"errorCode\":";
+        body += snapshot.error_code.empty() ? "null" : json_quote(snapshot.error_code);
+        body += ",\"version\":";
+        body += snapshot.version.empty() ? "null" : json_quote(snapshot.version);
+        body += ",\"architecture\":";
+        body += snapshot.architecture.empty() ? "null" : json_quote(snapshot.architecture);
+        body += ",\"exitCode\":";
+        body += snapshot.has_exit_code
+            ? std::to_string(snapshot.exit_code) : "null";
+        body += ",\"win32Error\":" + std::to_string(snapshot.win32_error);
+        body += ",\"diagnostic\":" + json_quote(snapshot.diagnostic);
+        body += ",\"outputTruncated\":";
+        body += snapshot.output_truncated ? "true" : "false";
+        body += "}";
+    }
+    body += "}}";
+    return {200, std::move(body)};
+}
+
+http::HttpResponse ApiController::cancel_media_tool_job(
+    std::string_view job_id) {
+    switch (media_tool_jobs_.cancel(job_id)) {
+    case MediaToolJobCancelStatus::Cancelled:
+        return {200,
+            "{\"success\":true,\"data\":{\"jobId\":" +
+            json_quote(job_id) + ",\"status\":\"cancelled\"}}"};
+    case MediaToolJobCancelStatus::Running:
+        return error_response(
+            409, "PROCESS_JOB_ALREADY_RUNNING",
+            "A running tool verification cannot be cancelled.");
+    case MediaToolJobCancelStatus::AlreadyCompleted:
+        return error_response(
+            409, "PROCESS_JOB_ALREADY_COMPLETED",
+            "A completed or cancelled tool job cannot be cancelled.");
+    case MediaToolJobCancelStatus::NotFound:
+    default:
+        return error_response(
+            404, "PROCESS_JOB_NOT_FOUND",
+            "The requested media tool job does not exist or has expired.");
+    }
+}
+
 http::HttpResponse ApiController::read_playlist_timestamps(
     std::uint64_t playlist_index,
     std::uint64_t item_index) const {
