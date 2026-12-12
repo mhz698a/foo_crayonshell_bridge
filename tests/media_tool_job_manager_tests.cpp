@@ -103,10 +103,11 @@ void test_successful_verification_registers_tool() {
     craybridge::api::MediaToolJobManager manager;
     expect(manager.start(), "media tool job manager must start for success test");
 
+    std::string unverified_edit_job_id;
     const auto before_verification = manager.submit_flac_cuesheet_edit(
         L"C:\\unverified.flac",
         "test",
-        std::string{});
+        unverified_edit_job_id);
     expect(before_verification ==
                craybridge::api::MediaToolJobSubmitStatus::ToolNotVerified,
            "FLAC edit jobs must be rejected until metaflac is verified");
