@@ -23,6 +23,13 @@ int wmain(int argc, wchar_t* argv[]) {
 
     if (argc >= 2 &&
         std::wstring_view(argv[1]) == L"--preserve-modtime") {
+        if (argc == 6 &&
+            std::wstring_view(argv[2]) == L"--dont-use-padding" &&
+            std::wstring_view(argv[3]) == L"--remove" &&
+            std::wstring_view(argv[4]) == L"--block-type=CUESHEET" &&
+            std::wstring_view(argv[5]).ends_with(L".flac")) {
+            return 0;
+        }
         if (argc == 5 &&
             std::wstring_view(argv[2]) == L"--no-cued-seekpoints" &&
             std::wstring_view(argv[3]).starts_with(L"--import-cuesheet-from=") &&

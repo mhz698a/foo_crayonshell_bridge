@@ -97,12 +97,13 @@ std::wstring create_temp_flac_path() {
 }
 
 bool write_flac_fixture(const std::wstring& path,
-                        const std::vector<std::uint8_t>& cuesheet) {
+                        const std::vector<std::uint8_t>& cuesheet,
+                        bool include_cuesheet = true) {
     std::vector<std::uint8_t> bytes{'f', 'L', 'a', 'C'};
 
     // STREAMINFO is the first metadata block and contains the sample rate and
     // total sample count used to validate native CUESHEET offsets.
-    bytes.push_back(0x00);
+    bytes.push_back(include_cuesheet ? 0x00 : 0x80);
     bytes.push_back(0x00);
     bytes.push_back(0x00);
     bytes.push_back(34);
@@ -118,12 +119,14 @@ bool write_flac_fixture(const std::wstring& path,
     }
     bytes.insert(bytes.end(), stream_info.begin(), stream_info.end());
 
-    bytes.push_back(0x85); // Last metadata block, type 5 (CUESHEET).
-    const auto length = static_cast<std::uint32_t>(cuesheet.size());
-    bytes.push_back(static_cast<std::uint8_t>((length >> 16) & 0xffU));
-    bytes.push_back(static_cast<std::uint8_t>((length >> 8) & 0xffU));
-    bytes.push_back(static_cast<std::uint8_t>(length & 0xffU));
-    bytes.insert(bytes.end(), cuesheet.begin(), cuesheet.end());
+    if (include_cuesheet) {
+        bytes.push_back(0x85); // Last metadata block, type 5 (CUESHEET).
+        const auto length = static_cast<std::uint32_t>(cuesheet.size());
+        bytes.push_back(static_cast<std::uint8_t>((length >> 16) & 0xffU));
+        bytes.push_back(static_cast<std::uint8_t>((length >> 8) & 0xffU));
+        bytes.push_back(static_cast<std::uint8_t>(length & 0xffU));
+        bytes.insert(bytes.end(), cuesheet.begin(), cuesheet.end());
+    }
     bytes.insert(bytes.end(), {0xff, 0xf8, 0x00, 0x00}); // Metadata reader must not decode audio.
 
     HANDLE file = ::CreateFileW(
@@ -201,6 +204,33 @@ void test_reads_cuesheet_block_from_flac_without_reading_audio_frames() {
                "STREAMINFO sample rate must be extracted accurately");
         expect(result.cuesheet.total_samples == 88200,
                "STREAMINFO total sample count must be extracted accurately");
+        expect(result.cuesheet.channels == 2,
+               "STREAMINFO channel count must be extracted accurately");
+        expect(result.cuesheet.bits_per_sample == 16,
+               "STREAMINFO bit depth must be extracted accurately");
+    }
+    ::DeleteFileW(path.c_str());
+}
+
+void test_reads_streaminfo_for_flac_without_cuesheet() {
+    const auto path = create_temp_flac_path();
+    expect(!path.empty(), "temporary no-CUESHEET FLAC fixture path must be created");
+    if (path.empty()) return;
+
+    const bool written = write_flac_fixture(path, {}, false);
+    expect(written, "synthetic FLAC without a CUESHEET must be written");
+    if (written) {
+        const auto result = craybridge::flac::read_embedded_cuesheet(path);
+        expect(result.status == craybridge::flac::CuesheetReadStatus::NoCuesheet,
+               "reader must distinguish a valid FLAC with no CUESHEET");
+        expect(result.cuesheet.sample_rate == 44100,
+               "no-CUESHEET FLAC must still expose its sample rate");
+        expect(result.cuesheet.channels == 2,
+               "no-CUESHEET FLAC must still expose its channel count");
+        expect(result.cuesheet.bits_per_sample == 16,
+               "no-CUESHEET FLAC must still expose its bit depth");
+        expect(result.cuesheet.total_samples == 88200,
+               "no-CUESHEET FLAC must still expose its total sample count");
     }
     ::DeleteFileW(path.c_str());
 }
@@ -213,6 +243,7 @@ int run_flac_cuesheet_metadata_tests() {
     test_rejects_invalid_cd_da_alignment_and_reserved_bits();
     test_rejects_wrong_lead_out_track_number();
     test_reads_cuesheet_block_from_flac_without_reading_audio_frames();
+    test_reads_streaminfo_for_flac_without_cuesheet();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " FLAC CUESHEET metadata test(s) failed.\n";

@@ -160,11 +160,19 @@ void test_flac_cuesheet_import_uses_fixed_safe_arguments() {
 
     const auto imported =
         craybridge::tools::import_flac_cuesheet_to_temporary_file(
-            executable, temporary_flac, temporary_cue);
+            executable, temporary_flac, temporary_cue, false);
     expect(imported.success,
            "the typed import adapter must pass the fixed preservative arguments");
     expect(imported.has_exit_code && imported.exit_code == 0,
            "successful CUESHEET import must expose exit code zero");
+
+    const auto replaced =
+        craybridge::tools::import_flac_cuesheet_to_temporary_file(
+            executable, temporary_flac, temporary_cue, true);
+    expect(replaced.success,
+           "the typed adapter must remove an existing CUESHEET before import");
+    expect(replaced.has_exit_code && replaced.exit_code == 0,
+           "successful CUESHEET replacement must report exit code zero");
 
     const auto invalid = craybridge::tools::import_flac_cuesheet_to_temporary_file(
         executable, temporary_flac, L"relative.cue");
