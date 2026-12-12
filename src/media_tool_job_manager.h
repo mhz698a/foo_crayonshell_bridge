@@ -47,6 +47,7 @@ struct MediaToolJobSnapshot {
     bool rollback_attempted = false;
     bool rollback_succeeded = false;
     bool recovery_file_retained = false;
+    std::string recovery_file_path;
 };
 
 struct VerifiedToolSnapshot {
