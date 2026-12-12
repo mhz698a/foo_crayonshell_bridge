@@ -16,6 +16,7 @@ int run_mp3_id3_chapters_tests();
 int run_tool_verification_json_tests();
 int run_media_tool_process_tests();
 int run_flac_cuesheet_metadata_tests();
+int run_flac_cuesheet_update_json_tests();
 int run_media_tool_job_manager_tests();
 
 int wmain(int argc, wchar_t* argv[]) {
@@ -123,6 +124,7 @@ int wmain(int argc, wchar_t* argv[]) {
     const int toolJsonResult = run_tool_verification_json_tests();
     const int mediaProcessResult = run_media_tool_process_tests();
     const int flacCuesheetMetadataResult = run_flac_cuesheet_metadata_tests();
+    const int flacCuesheetJsonResult = run_flac_cuesheet_update_json_tests();
     const int mediaJobsResult = run_media_tool_job_manager_tests();
 
     if (timestampResult != 0 || parserResult != 0 || serverResult != 0 ||
@@ -130,7 +132,7 @@ int wmain(int argc, wchar_t* argv[]) {
         descriptorResult != 0 || volumeIdentityResult != 0 ||
         mp3ChapterResult != 0 || toolJsonResult != 0 ||
         mediaProcessResult != 0 || mediaJobsResult != 0 ||
-        flacCuesheetMetadataResult != 0) {
+        flacCuesheetMetadataResult != 0 || flacCuesheetJsonResult != 0) {
         std::cerr << "One or more test suites failed.\n";
         return 1;
     }
