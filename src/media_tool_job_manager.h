@@ -1,6 +1,7 @@
 #pragma once
 
 #include "media_tool_process.h"
+#include "flac_cuesheet_transaction.h"
 
 #include <cstdint>
 #include <memory>
@@ -15,6 +16,8 @@ enum class MediaToolJobSubmitStatus {
     QueueFull,
     ServiceStopping,
     IdentifierFailure,
+    ToolNotVerified,
+    InvalidInput,
     InternalError
 };
 
@@ -28,6 +31,7 @@ enum class MediaToolJobCancelStatus {
 struct MediaToolJobSnapshot {
     std::string id;
     std::string tool_id;
+    std::string operation;
     std::string status;
     std::string phase;
     bool has_result = false;
@@ -40,6 +44,9 @@ struct MediaToolJobSnapshot {
     std::uint32_t win32_error = 0;
     bool has_exit_code = false;
     bool output_truncated = false;
+    bool rollback_attempted = false;
+    bool rollback_succeeded = false;
+    bool recovery_file_retained = false;
 };
 
 struct VerifiedToolSnapshot {
@@ -63,6 +70,11 @@ public:
     [[nodiscard]] MediaToolJobSubmitStatus submit_verification(
         tools::ToolId tool,
         std::wstring executable_path,
+        std::string& job_id) noexcept;
+
+    [[nodiscard]] MediaToolJobSubmitStatus submit_flac_cuesheet_edit(
+        std::wstring playlist_resolved_flac_path,
+        std::string proposed_cuesheet_utf8,
         std::string& job_id) noexcept;
 
     [[nodiscard]] bool query(
