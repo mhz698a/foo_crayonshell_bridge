@@ -606,6 +606,7 @@ ToolVerificationResult verify_tool_executable(
         return result;
     }
 
+    result.normalized_executable_path = normalized_path;
     const auto architecture = inspect_pe_architecture(normalized_path);
     if (!architecture.success) {
         result.error_code = "TOOL_ARCHITECTURE_UNSUPPORTED";
