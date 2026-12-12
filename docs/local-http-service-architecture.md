@@ -8,6 +8,17 @@ The service remains inside the foobar2000 process. The initquit::on_init() callb
 
 No arbitrary filesystem paths are accepted from the frontend. Playlist coordinates are resolved by foobar2000 and the physical path is copied internally; only the copied path is used for Windows attribute access. The volume identity endpoint applies the same resolution boundary and returns only the stable Windows volume GUID.
 
+
+## External media tool process manager
+
+The external-tool layer is separate from timestamp jobs and uses the same bounded-work pattern: opaque CNG job IDs, two owned worker threads, a sixteen-entry waiting queue, a 128-record terminal history and cancellation only before a worker starts the job.
+
+The current operation is a read-only version probe for a fixed allowlist: metaflac, mkvextract, mkvpropedit and MP4Box. The HTTP route selects the tool ID; the Bridge supplies its version argument internally. JavaScript supplies only the configured executable path and cannot pass command-line arguments, raw shell text, a working directory or an environment block.
+
+Before launch, the Bridge requires an absolute existing .exe path and reads the PE machine type. The child is started without a console window, with stdout/stderr captured through a bounded pipe, and a fixed eight-second probe deadline. Output beyond 64 KiB is discarded while the pipe continues to drain. Process-start, exit-code, timeout, architecture, version and tool-identity failures are explicit states. No executable path or bearer token is included in job diagnostics or API responses.
+
+Verified executable paths live only in the Bridge process memory. CrayonShell owns the persisted user configuration and must re-verify after a Bridge restart. Later format stages add typed operation adapters to this manager rather than a general-purpose command endpoint.
+
 ## Filesystem timestamp layer
 
 - Reads file size through GetFileInformationByHandleEx(FileStandardInfo), and CreationTime, LastAccessTime, LastWriteTime and Windows ChangeTime through GetFileInformationByHandleEx(FileBasicInfo).
