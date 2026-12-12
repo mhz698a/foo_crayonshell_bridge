@@ -18,6 +18,7 @@
 #include "volume_identity.h"
 #include "mp3_id3_chapters.h"
 #include "flac_cuesheet_metadata.h"
+#include "flac_cuesheet_update_json.h"
 #include "version.h"
 
 #include <Windows.h>
@@ -587,6 +588,13 @@ http::HttpResponse ApiController::handle(
                 flac_cuesheet_route.item_index);
         }
 
+        if (request.method == "POST" && is_flac_cuesheet_route) {
+            return schedule_playlist_flac_cuesheet_write(
+                request,
+                flac_cuesheet_route.playlist_index,
+                flac_cuesheet_route.item_index);
+        }
+
         if (request.method == "PATCH" && is_playlist_route) {
             return schedule_playlist_timestamp_write(
                 request,
@@ -755,6 +763,7 @@ http::HttpResponse ApiController::get_media_tool_job(
         "{\"success\":true,\"data\":{\"jobId\":" +
         json_quote(snapshot.id) +
         ",\"toolId\":" + json_quote(snapshot.tool_id) +
+        ",\"operation\":" + json_quote(snapshot.operation) +
         ",\"status\":" + json_quote(snapshot.status) +
         ",\"phase\":" + json_quote(snapshot.phase) +
         ",\"progressPercent\":null";
@@ -775,6 +784,12 @@ http::HttpResponse ApiController::get_media_tool_job(
         body += ",\"diagnostic\":" + json_quote(snapshot.diagnostic);
         body += ",\"outputTruncated\":";
         body += snapshot.output_truncated ? "true" : "false";
+        body += ",\"rollbackAttempted\":";
+        body += snapshot.rollback_attempted ? "true" : "false";
+        body += ",\"rollbackSucceeded\":";
+        body += snapshot.rollback_succeeded ? "true" : "false";
+        body += ",\"recoveryFileRetained\":";
+        body += snapshot.recovery_file_retained ? "true" : "false";
         body += "}";
     }
     body += "}}";
@@ -994,6 +1009,118 @@ http::HttpResponse ApiController::read_playlist_chapters(
 }
 
 
+
+
+http::HttpResponse ApiController::schedule_playlist_flac_cuesheet_write(
+    const http::Request& request,
+    std::uint64_t playlist_index,
+    std::uint64_t item_index) {
+    if (!has_json_content_type(request)) {
+        return error_response(
+            415, "UNSUPPORTED_MEDIA_TYPE",
+            "FLAC CUESHEET updates require Content-Type application/json.");
+    }
+
+    std::string cuesheet_text;
+    FlacCuesheetUpdateJsonError parse_error{};
+    if (!parse_flac_cuesheet_update_json(
+            request.body, cuesheet_text, parse_error)) {
+        switch (parse_error) {
+        case FlacCuesheetUpdateJsonError::MissingCuesheetText:
+            return error_response(
+                400, "FLAC_CUESHEET_TEXT_REQUIRED",
+                "The request must contain cuesheetText.");
+        case FlacCuesheetUpdateJsonError::InvalidCuesheetText:
+            return error_response(
+                400, "FLAC_CUESHEET_TEXT_INVALID",
+                "The proposed CUESHEET must be valid non-empty UTF-8 text within the size limit.");
+        case FlacCuesheetUpdateJsonError::UnsupportedField:
+            return error_response(
+                400, "UNSUPPORTED_REQUEST_FIELD",
+                "The CUESHEET update accepts only cuesheetText; paths and process arguments are not accepted.");
+        case FlacCuesheetUpdateJsonError::InvalidJson:
+        default:
+            return error_response(
+                400, "INVALID_JSON_BODY",
+                "The request body is not a valid FLAC CUESHEET update object.");
+        }
+    }
+
+    const auto resolved = resolve_playlist_item_on_main_thread(
+        playlist_index, item_index);
+    if (resolved.state != ResolveDispatchState::Completed) {
+        return resolve_error_response(resolved);
+    }
+    if (!resolved.item.success) {
+        return resolve_error_response(resolved);
+    }
+    if (!is_flac_path(resolved.item.physical_path)) {
+        return error_response(
+            422, "UNSUPPORTED_MEDIA_TYPE",
+            "Embedded CUESHEET editing is available only for local FLAC playlist items.");
+    }
+
+    const auto original = flac::read_embedded_cuesheet(
+        resolved.item.physical_path);
+    if (original.status != flac::CuesheetReadStatus::Success) {
+        return error_response(
+            422,
+            flac::cuesheet_read_status_name(original.status),
+            original.diagnostic.empty()
+                ? "The selected FLAC does not contain a valid embedded CUESHEET."
+                : original.diagnostic);
+    }
+    if (!original.cuesheet.is_cd) {
+        return error_response(
+            422, "FLAC_NON_CDDA_WRITE_UNSUPPORTED",
+            "Non-CD-DA CUESHEET editing remains read-only to avoid rounding native sample offsets into 75 Hz frames.");
+    }
+
+    std::string job_id;
+    const auto submitted = media_tool_jobs_.submit_flac_cuesheet_edit(
+        resolved.item.physical_path,
+        std::move(cuesheet_text),
+        job_id);
+
+    switch (submitted) {
+    case MediaToolJobSubmitStatus::ToolNotVerified:
+        return error_response(
+            409, "TOOL_NOT_VERIFIED",
+            "Configure and verify metaflac before editing an embedded FLAC CUESHEET.");
+    case MediaToolJobSubmitStatus::InvalidInput:
+        return error_response(
+            400, "FLAC_CUESHEET_TEXT_INVALID",
+            "The proposed CUESHEET is empty or exceeds the supported size.");
+    case MediaToolJobSubmitStatus::QueueFull:
+        return error_response(
+            503, "PROCESS_JOB_QUEUE_FULL",
+            "The media process queue is full.");
+    case MediaToolJobSubmitStatus::ServiceStopping:
+        return error_response(
+            503, "SERVICE_STOPPING",
+            "The local metadata service is stopping.");
+    case MediaToolJobSubmitStatus::IdentifierFailure:
+        return error_response(
+            500, "PROCESS_JOB_IDENTIFIER_FAILURE",
+            "A secure process job identifier could not be generated.");
+    case MediaToolJobSubmitStatus::InternalError:
+        return error_response(
+            500, "PROCESS_JOB_SUBMISSION_FAILED",
+            "The FLAC CUESHEET update could not be queued.");
+    case MediaToolJobSubmitStatus::Accepted:
+        break;
+    }
+
+    std::string body =
+        "{\"success\":true,\"data\":{\"jobId\":" +
+        json_quote(job_id) +
+        ",\"toolId\":\"metaflac\",\"operation\":\"edit-flac-cuesheet\","
+        "\"status\":\"queued\",\"phase\":\"queued\","
+        "\"progressPercent\":null,\"statusUrl\":";
+    body += json_quote("/api/v1/process-jobs/" + job_id);
+    body += "}}";
+    return {202, std::move(body)};
+}
 
 http::HttpResponse ApiController::read_playlist_flac_cuesheet(
     std::uint64_t playlist_index,
