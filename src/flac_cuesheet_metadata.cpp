@@ -408,6 +408,7 @@ CuesheetReadResult read_embedded_cuesheet(
             if (!found_cuesheet) {
                 result.status = CuesheetReadStatus::NoCuesheet;
                 result.win32_error = ERROR_SUCCESS;
+                result.diagnostic = "The FLAC file does not contain an embedded CUESHEET block.";
                 return result;
             }
 
@@ -415,6 +416,7 @@ CuesheetReadResult read_embedded_cuesheet(
             if (!parsed.success) {
                 result.status = CuesheetReadStatus::MalformedCuesheet;
                 result.win32_error = ERROR_BAD_FORMAT;
+                result.diagnostic = std::move(parsed.diagnostic);
                 return result;
             }
             parsed.cuesheet.sample_rate = result.cuesheet.sample_rate;
@@ -426,6 +428,15 @@ CuesheetReadResult read_embedded_cuesheet(
                         result.win32_error = ERROR_BAD_FORMAT;
                         result.diagnostic = "A CUESHEET track offset is beyond the FLAC stream length.";
                         return result;
+                    }
+                    for (const auto& index : track.indexes) {
+                        if (index.offset_samples >
+                            parsed.cuesheet.total_samples - track.offset_samples) {
+                            result.status = CuesheetReadStatus::MalformedCuesheet;
+                            result.win32_error = ERROR_BAD_FORMAT;
+                            result.diagnostic = "A CUESHEET index point is beyond the FLAC stream length.";
+                            return result;
+                        }
                     }
                 }
             }
