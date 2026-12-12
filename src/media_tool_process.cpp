@@ -684,10 +684,18 @@ FlacCuesheetExportResult export_flac_cuesheet(
 
     const auto separator = playlist_resolved_flac_path.find_last_of(L"\\/");
     const auto dot = playlist_resolved_flac_path.find_last_of(L'.');
+    const auto extension = dot == std::wstring_view::npos
+        ? std::wstring_view{}
+        : playlist_resolved_flac_path.substr(dot);
+    const bool is_flac_extension = extension.size() == 5
+        && extension[0] == L'.'
+        && ::towlower(extension[1]) == L'f'
+        && ::towlower(extension[2]) == L'l'
+        && ::towlower(extension[3]) == L'a'
+        && ::towlower(extension[4]) == L'c';
     if (dot == std::wstring_view::npos ||
         (separator != std::wstring_view::npos && dot < separator) ||
-        playlist_resolved_flac_path.substr(dot) != L".flac" &&
-        playlist_resolved_flac_path.substr(dot) != L".FLAC") {
+        !is_flac_extension) {
         result.error_code = "UNSUPPORTED_MEDIA_TYPE";
         result.diagnostic = "CUESHEET export is available only for FLAC playlist items.";
         return result;
