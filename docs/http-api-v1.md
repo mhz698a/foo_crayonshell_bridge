@@ -40,7 +40,7 @@ Returns protocol/component version, service uptime and implemented capability fl
       "success": true,
       "data": {
         "protocolVersion": 1,
-        "componentVersion": "0.1.4",
+        "componentVersion": "0.1.5",
         "uptimeMs": 12000,
         "capabilities": {
           "readFileSize": true,
@@ -177,6 +177,60 @@ The job manager has two workers, a queue capacity of sixteen waiting jobs and a 
 Cancellation succeeds only while a job is still queued. Once a worker has changed the state to running, the filesystem operation is not cancellable. Running jobs return 409 JOB_ALREADY_RUNNING; terminal jobs return 409 JOB_ALREADY_COMPLETED.
 
 When the component shuts down, queued jobs are marked cancelled. A filesystem operation that has already started is allowed to finish before its owned worker thread is joined.
+
+## External tool registry and verification
+
+### GET /tools
+
+Returns the allowlisted external tools and their current in-memory verification state. The response never includes executable paths.
+
+    {
+      "success": true,
+      "data": {
+        "tools": [
+          {
+            "id": "metaflac",
+            "verified": true,
+            "version": "1.4.3",
+            "architecture": "x64"
+          },
+          {
+            "id": "mkvextract",
+            "verified": false,
+            "version": null,
+            "architecture": null
+          }
+        ]
+      }
+    }
+
+The registry contains exactly four tool IDs: `metaflac`, `mkvextract`, `mkvpropedit` and `mp4box`. Verification is scoped to the selected ID; arbitrary executable names are rejected.
+
+### POST /tools/{toolId}/verify
+
+Accepts only one JSON property:
+
+    {
+      "executablePath": "C:\\Tools\\metaflac.exe"
+    }
+
+The Bridge requires an absolute Windows path to an existing `.exe`, inspects its PE architecture, launches the selected executable with the fixed version argument owned by the Bridge, and requires a recognizable tool identity and version in its output. The frontend cannot provide arguments, a command line, a working directory or an environment block.
+
+The request returns `202 Accepted` and an opaque process job ID. The path is retained only in Bridge process memory when verification succeeds; it is not returned in the response, process job or tool registry. A new verification attempt invalidates the previous registration for that tool until the new attempt succeeds.
+
+### GET /process-jobs/{jobId}
+
+Returns `queued`, `running`, `succeeded`, `failed`, `cancelled` or `superseded`, along with the tool ID, phase, process exit code, detected version, PE architecture and a bounded diagnostic string when available. Progress is `null` for a version probe because no meaningful percentage can be measured.
+
+Version probes have an eight-second deadline and capture at most 64 KiB of diagnostic output. The Bridge continuously drains the pipe after the output cap is reached to prevent a child process from blocking on a full pipe.
+
+### DELETE /process-jobs/{jobId}
+
+Cancels only a queued verification job. Once a process is running, it is allowed to finish or reach its timeout; the API does not terminate it through an arbitrary frontend cancellation request. Unknown and terminal jobs return a conflict/not-found response.
+
+The media-tool manager uses two owned workers, a waiting queue capacity of sixteen jobs and a bounded history of 128 records. On Bridge shutdown, queued jobs are marked cancelled and running probes are waited on before worker threads are joined. No detached threads are used.
+
+The current 0.1.5 process-manager operation is the read-only version probe. Format-specific execution requests will be added as fixed operation adapters by the relevant CrayonShell chapter stage; the API does not expose arbitrary shell execution.
 
 ## Timestamp terminology
 
