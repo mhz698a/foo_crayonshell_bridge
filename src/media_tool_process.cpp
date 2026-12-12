@@ -837,8 +837,8 @@ FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
         const std::wstring cue_path(temporary_cuesheet_path);
         const std::wstring flac_path(temporary_flac_path);
         const std::wstring arguments =
-            L"--import-cuesheet-from=" + quote_windows_argument(cue_path) +
-            L" --no-cued-seekpoints " +
+            L"--preserve-modtime --no-cued-seekpoints --import-cuesheet-from=" +
+            quote_windows_argument(cue_path) + L" " +
             quote_windows_argument(flac_path);
 
         std::string diagnostics;
