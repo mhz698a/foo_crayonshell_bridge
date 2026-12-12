@@ -103,6 +103,14 @@ void test_successful_verification_registers_tool() {
     craybridge::api::MediaToolJobManager manager;
     expect(manager.start(), "media tool job manager must start for success test");
 
+    const auto before_verification = manager.submit_flac_cuesheet_edit(
+        L"C:\\unverified.flac",
+        "FILE \\"unverified.flac\\" WAVE\\nTRACK 01 AUDIO\\nINDEX 01 00:00:00\\n",
+        std::string{});
+    expect(before_verification ==
+               craybridge::api::MediaToolJobSubmitStatus::ToolNotVerified,
+           "FLAC edit jobs must be rejected until metaflac is verified");
+
     const auto executable = current_executable_path();
     expect(!executable.empty(), "test executable path must be available");
     if (executable.empty()) {
@@ -146,6 +154,26 @@ void test_successful_verification_registers_tool() {
         expect(!manager.get_verified_executable_path(
                    craybridge::tools::ToolId::MkvExtract, registered_path),
                "unverified tool must not expose an executable to native adapters");
+
+        std::string edit_job_id;
+        const auto edit_submitted = manager.submit_flac_cuesheet_edit(
+            executable,
+            "FILE \\"fixture.flac\\" WAVE\\nTRACK 01 AUDIO\\nINDEX 01 00:00:00\\n",
+            edit_job_id);
+        expect(edit_submitted ==
+                   craybridge::api::MediaToolJobSubmitStatus::Accepted,
+               "a FLAC edit job must be accepted after metaflac verification");
+        if (edit_submitted ==
+            craybridge::api::MediaToolJobSubmitStatus::Accepted) {
+            craybridge::api::MediaToolJobSnapshot edit_snapshot{};
+            expect(wait_for_terminal(manager, edit_job_id, edit_snapshot),
+                   "FLAC edit job must reach a terminal state");
+            expect(edit_snapshot.operation == "edit-flac-cuesheet",
+                   "FLAC edit job must expose its typed operation");
+            expect(edit_snapshot.status == "failed" &&
+                       edit_snapshot.error_code == "FLAC_CUESHEET_NOT_AVAILABLE",
+                   "invalid FLAC fixture must fail before any import or file write");
+        }
     }
 
     manager.stop();
