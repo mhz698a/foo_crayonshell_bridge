@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,7 @@ struct FileSnapshot {
     std::uint64_t padding_bytes = 0;
     std::size_t cuesheet_count = 0;
     std::uint32_t cuesheet_length = 0;
+    std::array<std::uint8_t, kSha256Bytes> cuesheet_digest{};
     std::uint64_t audio_offset = 0;
     std::uint64_t audio_size = 0;
     std::array<std::uint8_t, kSha256Bytes> audio_digest{};
@@ -53,6 +55,12 @@ public:
         const HANDLE value = value_;
         value_ = INVALID_HANDLE_VALUE;
         return value;
+    }
+    void close() noexcept {
+        if (value_ != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(value_);
+            value_ = INVALID_HANDLE_VALUE;
+        }
     }
 private:
     HANDLE value_;
@@ -299,6 +307,11 @@ bool read_file_snapshot(const std::wstring& path,
         } else if (type == 5) {
             ++output.cuesheet_count;
             output.cuesheet_length = length;
+            if (!hash_file_region(
+                    file.get(), payload, length,
+                    output.cuesheet_digest, error)) {
+                return false;
+            }
         } else if (type == 1) {
             ++output.padding_count;
             output.padding_bytes += length;
@@ -594,7 +607,9 @@ bool same_file_snapshot(const std::wstring& path,
                         DWORD& error) noexcept {
     FileSnapshot actual{};
     if (!read_file_snapshot(path, actual, error)) return false;
-    if (!same_protected_content(expected, actual)) {
+    if (!same_protected_content(expected, actual) ||
+        expected.cuesheet_length != actual.cuesheet_length ||
+        expected.cuesheet_digest != actual.cuesheet_digest) {
         error = ERROR_INVALID_DATA;
         return false;
     }
@@ -606,6 +621,21 @@ void delete_if_exists(const std::wstring& path) noexcept {
     if (!path.empty()) ::DeleteFileW(path.c_str());
 }
 
+struct TemporaryFiles {
+    std::wstring temporary_flac;
+    std::wstring temporary_cue;
+    std::wstring backup_flac;
+    std::wstring failed_replacement;
+    bool retain_backup = false;
+
+    ~TemporaryFiles() {
+        delete_if_exists(temporary_flac);
+        delete_if_exists(temporary_cue);
+        delete_if_exists(failed_replacement);
+        if (!retain_backup) delete_if_exists(backup_flac);
+    }
+};
+
 } // namespace
 
 CuesheetWriteResult write_cd_da_cuesheet_transaction(
@@ -613,11 +643,11 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
     const std::wstring& playlist_resolved_flac_path,
     const std::string& proposed_cuesheet_utf8) noexcept {
     CuesheetWriteResult result{};
-    std::wstring temporary_flac;
-    std::wstring temporary_cue;
-    std::wstring backup_flac;
-    std::wstring failed_replacement;
-    bool backup_owned_by_replace = false;
+    TemporaryFiles temporary_files;
+    auto& temporary_flac = temporary_files.temporary_flac;
+    auto& temporary_cue = temporary_files.temporary_cue;
+    auto& backup_flac = temporary_files.backup_flac;
+    auto& failed_replacement = temporary_files.failed_replacement;
 
     const auto fail = [&result](const char* code, const char* message,
                                 DWORD error = ERROR_SUCCESS) {
@@ -780,12 +810,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
             return result;
         }
 
-        source_lock.release();
-        // Keep the handle closed only at the atomic replacement boundary.
-        // It is closed explicitly here to avoid retaining the old file object.
-        // (source_lock was released above so close it through the saved handle.)
-        // Re-open is intentionally not used: the path is still checked against
-        // the original metadata/audio fingerprint immediately before ReplaceFileW.
+        source_lock.close();
 
         FileHandle final_lock(::CreateFileW(
             playlist_resolved_flac_path.c_str(),
@@ -824,8 +849,8 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                  ::GetLastError());
             return result;
         }
-        backup_owned_by_replace = true;
-        final_lock.release();
+        temporary_files.retain_backup = true;
+        final_lock.close();
 
         const auto committed_times =
             file_time::query_file_timestamps(playlist_resolved_flac_path);
@@ -857,15 +882,19 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
                         original_snapshot,
                         result.rollback_error);
                 if (result.rollback_succeeded) {
-                    restore_timestamp_snapshot(
+                    const bool dates_restored = restore_timestamp_snapshot(
                         playlist_resolved_flac_path,
                         original_times.timestamps,
                         result.rollback_error);
+                    result.rollback_succeeded = dates_restored;
                 }
             } else {
                 result.rollback_error = ::GetLastError();
             }
 
+            if (result.rollback_succeeded) {
+                temporary_files.retain_backup = false;
+            }
             result.error_code = result.rollback_succeeded
                 ? "FLAC_CUESHEET_COMMIT_ROLLED_BACK"
                 : "FLAC_CUESHEET_ROLLBACK_FAILED";
@@ -884,7 +913,7 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
         result.error_code.clear();
         result.diagnostic = "The FLAC CUESHEET was imported, verified and committed atomically.";
         delete_if_exists(backup_flac);
-        backup_owned_by_replace = false;
+        temporary_files.retain_backup = false;
         return result;
     } catch (...) {
         fail("FLAC_CUESHEET_TRANSACTION_INTERNAL_ERROR",
@@ -893,12 +922,6 @@ CuesheetWriteResult write_cd_da_cuesheet_transaction(
         return result;
     }
 
-    // Cleanup for every pre-commit exit. A backup is retained only if ReplaceFileW
-    // consumed it and rollback could not be verified.
-    if (!backup_owned_by_replace) delete_if_exists(backup_flac);
-    delete_if_exists(temporary_flac);
-    delete_if_exists(temporary_cue);
-    delete_if_exists(failed_replacement);
     return result;
 }
 
