@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - main
-      - "feature/**"\n      - "feat/**"
+      - "feature/**"
+      - "feat/**"
     tags:
       - "v*"
   pull_request:
     branches:
       - main
+      - "feat/**"
   workflow_dispatch:
 
 permissions:
