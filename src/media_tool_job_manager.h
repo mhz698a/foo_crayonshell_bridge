@@ -74,6 +74,12 @@ public:
 
     [[nodiscard]] std::vector<VerifiedToolSnapshot> verified_tools() const;
 
+    // Native-only lookup for typed operation adapters. The HTTP API never
+    // returns the executable path to JavaScript.
+    [[nodiscard]] bool get_verified_executable_path(
+        tools::ToolId tool,
+        std::wstring& output) const noexcept;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
