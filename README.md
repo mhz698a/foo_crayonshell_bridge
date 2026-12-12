@@ -27,7 +27,7 @@ The component does not accept arbitrary filesystem paths from JavaScript. It res
 
 ## Embedded FLAC CUESHEET inspection
 
-The read-only FLAC CUESHEET route resolves a local file exclusively from the selected foobar2000 playlist row. It requires metaflac to be configured and verified in the running Bridge instance, applies a fixed native export operation, enforces an eight-second deadline and a 16 KiB output limit, and returns only valid UTF-8 CUESHEET text. It does not accept caller-supplied file paths or process arguments and does not modify the FLAC file.
+The read-only FLAC CUESHEET route resolves the file from the selected foobar2000 playlist row and parses the native metadata block to preserve exact sample offsets, CD-DA state, lead-out marker, ISRC values and index offsets. A CD-DA block is additionally exported as UTF-8 CUE text through the verified metaflac executable with an eight-second deadline and a 16 KiB output cap. Non-CD-DA offsets remain native sample counts and are never rounded to 75 Hz frames. The route distinguishes files without a CUESHEET from malformed blocks, rejects invalid reserved fields and out-of-range offsets, accepts no caller-supplied paths or process arguments, and never modifies the FLAC file.
 
 ## External tool verification
 
