@@ -514,7 +514,12 @@ ApiController::ApiController()
 
 bool ApiController::start() noexcept {
     if (shutting_down_.load()) return false;
-    return jobs_.start();
+    if (!jobs_.start()) return false;
+    if (!media_tool_jobs_.start()) {
+        jobs_.stop();
+        return false;
+    }
+    return true;
 }
 
 void ApiController::begin_shutdown() noexcept {
@@ -522,6 +527,7 @@ void ApiController::begin_shutdown() noexcept {
 }
 
 void ApiController::stop() noexcept {
+    media_tool_jobs_.stop();
     jobs_.stop();
 }
 
@@ -556,6 +562,30 @@ http::HttpResponse ApiController::handle(
         std::string_view job_id;
         const bool is_job_route =
             parse_timestamp_job_route(request.target, job_id);
+        std::string_view media_tool_job_id;
+        const bool is_media_tool_job_route =
+            parse_media_tool_job_route(request.target, media_tool_job_id);
+        tools::ToolId tool_id{};
+        const bool is_tool_verification_route =
+            parse_tool_verification_route(request.target, tool_id);
+        const bool is_tool_list_route =
+            request.target == "/api/v1/tools";
+
+        if (request.method == "GET" && is_tool_list_route) {
+            return list_verified_tools();
+        }
+
+        if (request.method == "POST" && is_tool_verification_route) {
+            return schedule_tool_verification(request, tool_id);
+        }
+
+        if (request.method == "GET" && is_media_tool_job_route) {
+            return get_media_tool_job(media_tool_job_id);
+        }
+
+        if (request.method == "DELETE" && is_media_tool_job_route) {
+            return cancel_media_tool_job(media_tool_job_id);
+        }
 
         if (request.method == "GET" && is_playlist_route) {
             return read_playlist_timestamps(
@@ -590,7 +620,9 @@ http::HttpResponse ApiController::handle(
             return cancel_timestamp_job(job_id);
         }
 
-        if (is_playlist_route || is_volume_route || is_chapter_route || is_job_route) {
+        if (is_playlist_route || is_volume_route || is_chapter_route ||
+            is_job_route || is_media_tool_job_route ||
+            is_tool_verification_route || is_tool_list_route) {
             return error_response(
                 405, "METHOD_NOT_ALLOWED",
                 "The HTTP method is not supported for this endpoint.");
