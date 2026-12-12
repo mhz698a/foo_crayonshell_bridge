@@ -27,7 +27,9 @@ The component does not accept arbitrary filesystem paths from JavaScript. It res
 
 ## Embedded FLAC CUESHEET inspection
 
-The read-only FLAC CUESHEET route resolves the file from the selected foobar2000 playlist row and parses the native metadata block to preserve exact sample offsets, CD-DA state, lead-out marker, ISRC values and index offsets. A CD-DA block is additionally exported as UTF-8 CUE text through the verified metaflac executable with an eight-second deadline and a 16 KiB output cap. Non-CD-DA offsets remain native sample counts and are never rounded to 75 Hz frames. The route distinguishes files without a CUESHEET from malformed blocks, rejects invalid reserved fields and out-of-range offsets, accepts no caller-supplied paths or process arguments, and never modifies the FLAC file.
+The read-only GET route resolves the file from the selected foobar2000 playlist row and parses the native metadata block to preserve exact sample offsets, CD-DA state, lead-out marker, ISRC values and index offsets. A CD-DA block is additionally exported as UTF-8 CUE text through the verified metaflac executable with an eight-second deadline and a 16 KiB output cap. Non-CD-DA offsets remain native sample counts and are never rounded to 75 Hz frames. The reader distinguishes files without a CUESHEET from malformed blocks and rejects invalid reserved fields and out-of-range offsets.
+
+The POST route queues transactional editing for CD-DA CUESHEETs only. It accepts only CUESHEET text; the Bridge resolves the target through the selected playlist row and obtains the executable from its verified tool registry. The operation imports to a same-directory temporary FLAC with --preserve-modtime and --no-cued-seekpoints, then verifies the re-exported CUESHEET, STREAMINFO, metadata blocks (including SEEKTABLE, tags and pictures), padding, audio hash and the three writable Windows timestamps before replacing the original. Work is reported through the managed process-job API. Non-CD-DA remains read-only so native sample offsets cannot be rounded into CUE frames.
 
 ## External tool verification
 
