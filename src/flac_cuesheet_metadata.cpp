@@ -182,7 +182,7 @@ CuesheetParseResult parse_cuesheet_block(
                 (parsed.is_cd && !is_lead_out &&
                     (track.number < 1 || track.number > 99)) ||
                 (!parsed.is_cd && !is_lead_out && track.number == 255) ||
-                (!parsed.is_cd && is_lead_out && index_count != 0) ||
+                (is_lead_out && index_count != 0) ||
                 (!is_lead_out && index_count == 0) ||
                 (parsed.is_cd && index_count > 100) ||
                 !track_numbers.insert(track.number).second) {
@@ -214,10 +214,11 @@ CuesheetParseResult parse_cuesheet_block(
                 CuesheetIndex entry{};
                 entry.offset_samples = read_be64(index_bytes);
                 entry.number = index_bytes[8];
-                if (!all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
+                if (entry.number > 99 ||
+                    !all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
                     !index_numbers.insert(entry.number).second ||
                     (index > 0 && (entry.offset_samples < previous_index_offset
-                        || entry.number != static_cast<std::uint8_t>(previous_index_number + 1)))) {
+                        || entry.number <= previous_index_number))) {
                     result.diagnostic = "A FLAC CUESHEET index point is invalid or out of order.";
                     return result;
                 }
@@ -431,8 +432,13 @@ CuesheetReadResult read_embedded_cuesheet(
             parsed.cuesheet.sample_rate = result.cuesheet.sample_rate;
             parsed.cuesheet.total_samples = result.cuesheet.total_samples;
             if (parsed.cuesheet.total_samples != 0) {
-                for (const auto& track : parsed.cuesheet.tracks) {
-                    if (track.offset_samples > parsed.cuesheet.total_samples) {
+                for (std::size_t track_index = 0;
+                     track_index < parsed.cuesheet.tracks.size();
+                     ++track_index) {
+                    const auto& track = parsed.cuesheet.tracks[track_index];
+                    if (track.offset_samples > parsed.cuesheet.total_samples ||
+                        (track_index + 1 == parsed.cuesheet.tracks.size() &&
+                         track.offset_samples != parsed.cuesheet.total_samples)) {
                         result.status = CuesheetReadStatus::MalformedCuesheet;
                         result.win32_error = ERROR_BAD_FORMAT;
                         result.diagnostic = "A CUESHEET track offset is beyond the FLAC stream length.";
