@@ -33,7 +33,7 @@ The POST route queues transactional editing for CD-DA CUESHEETs only. It accepts
 
 ## External tool verification
 
-The 0.1.5 API can verify the four allowlisted executables using their configured absolute paths. It does not accept arbitrary command lines or process arguments. Verification paths are held in Bridge memory only; CrayonShell persists user configuration and must re-verify after Bridge restarts. Format-specific process operations are added by the corresponding chapter-editing stages.
+The 0.1.6 API can verify the four allowlisted executables using their configured absolute paths. It does not accept arbitrary command lines or process arguments. Verification paths are held in Bridge memory only; CrayonShell persists user configuration and must re-verify after Bridge restarts. Format-specific process operations are added by the corresponding chapter-editing stages.
 
 ## Current limitations
 

@@ -1065,18 +1065,28 @@ http::HttpResponse ApiController::schedule_playlist_flac_cuesheet_write(
 
     const auto original = flac::read_embedded_cuesheet(
         resolved.item.physical_path);
-    if (original.status != flac::CuesheetReadStatus::Success) {
+    const bool has_existing_cuesheet =
+        original.status == flac::CuesheetReadStatus::Success;
+    if (!has_existing_cuesheet &&
+        original.status != flac::CuesheetReadStatus::NoCuesheet) {
         return error_response(
             422,
             flac::cuesheet_read_status_name(original.status),
             original.diagnostic.empty()
-                ? "The selected FLAC does not contain a valid embedded CUESHEET."
+                ? "The selected FLAC does not have a valid readable CUESHEET state."
                 : original.diagnostic);
     }
-    if (!original.cuesheet.is_cd) {
+    const auto& stream = original.cuesheet;
+    const bool cd_da_stream =
+        stream.sample_rate == 44100 &&
+        (stream.channels == 1 || stream.channels == 2) &&
+        stream.bits_per_sample == 16 &&
+        stream.total_samples > 0 &&
+        stream.total_samples % 588U == 0;
+    if (!cd_da_stream || (has_existing_cuesheet && !stream.is_cd)) {
         return error_response(
             422, "FLAC_NON_CDDA_WRITE_UNSUPPORTED",
-            "Non-CD-DA CUESHEET editing remains read-only to avoid rounding native sample offsets into 75 Hz frames.");
+            "CUESHEET import requires a 44.1 kHz, 16-bit mono/stereo CD-DA FLAC stream with frame-aligned sample count.");
     }
 
     std::string job_id;
@@ -1152,7 +1162,17 @@ http::HttpResponse ApiController::read_playlist_flac_cuesheet(
             "{\"success\":true,\"data\":{\"playlistIndex\":" +
                 std::to_string(playlist_index) +
                 ",\"itemIndex\":" + std::to_string(item_index) +
-                ",\"format\":\"flac\",\"status\":\"no-cuesheet\"}}"
+                ",\"format\":\"flac\",\"status\":\"no-cuesheet\",\"sampleRate\":" +
+                std::to_string(native.cuesheet.sample_rate) +
+                ",\"channels\":" + std::to_string(native.cuesheet.channels) +
+                ",\"bitsPerSample\":" + std::to_string(native.cuesheet.bits_per_sample) +
+                ",\"totalSamples\":" + json_quote(std::to_string(native.cuesheet.total_samples)) +
+                ",\"isCdStream\":" +
+                ((native.cuesheet.sample_rate == 44100 &&
+                  (native.cuesheet.channels == 1 || native.cuesheet.channels == 2) &&
+                  native.cuesheet.bits_per_sample == 16 &&
+                  native.cuesheet.total_samples > 0 &&
+                  native.cuesheet.total_samples % 588U == 0) ? "true" : "false") + "}}"
         };
     }
     if (native.status != flac::CuesheetReadStatus::Success) {
@@ -1216,6 +1236,16 @@ http::HttpResponse ApiController::read_playlist_flac_cuesheet(
     body += json_quote(std::to_string(cuesheet.lead_in_samples));
     body += ",\"sampleRate\":";
     body += std::to_string(cuesheet.sample_rate);
+    body += ",\"channels\":";
+    body += std::to_string(cuesheet.channels);
+    body += ",\"bitsPerSample\":";
+    body += std::to_string(cuesheet.bits_per_sample);
+    body += ",\"isCdStream\":";
+    body += (cuesheet.sample_rate == 44100 &&
+        (cuesheet.channels == 1 || cuesheet.channels == 2) &&
+        cuesheet.bits_per_sample == 16 &&
+        cuesheet.total_samples > 0 &&
+        cuesheet.total_samples % 588U == 0) ? "true" : "false";
     body += ",\"totalSamples\":";
     body += json_quote(std::to_string(cuesheet.total_samples));
     body += ",\"mediaCatalogNumber\":";
