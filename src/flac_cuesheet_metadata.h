@@ -50,6 +50,7 @@ struct CuesheetReadResult {
     CuesheetReadStatus status = CuesheetReadStatus::MalformedFlac;
     EmbeddedCuesheet cuesheet;
     std::uint32_t win32_error = 0;
+    std::string diagnostic;
 };
 
 [[nodiscard]] CuesheetParseResult parse_cuesheet_block(
