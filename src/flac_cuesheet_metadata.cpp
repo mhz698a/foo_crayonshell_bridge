@@ -95,7 +95,8 @@ bool valid_isrc(std::span<const std::uint8_t> bytes) noexcept {
     if (all_zero(bytes)) return true;
     return std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t value) {
         return (value >= '0' && value <= '9')
-            || (value >= 'A' && value <= 'Z');
+            || (value >= 'A' && value <= 'Z')
+            || (value >= 'a' && value <= 'z');
     });
 }
 
@@ -180,6 +181,7 @@ CuesheetParseResult parse_cuesheet_block(
                 (!parsed.is_cd && is_lead_out && track.number != 255) ||
                 (parsed.is_cd && !is_lead_out &&
                     (track.number < 1 || track.number > 99)) ||
+                (!parsed.is_cd && !is_lead_out && track.number == 255) ||
                 (!parsed.is_cd && is_lead_out && index_count != 0) ||
                 (!is_lead_out && index_count == 0) ||
                 (parsed.is_cd && index_count > 100) ||
@@ -188,7 +190,7 @@ CuesheetParseResult parse_cuesheet_block(
                 return result;
             }
 
-            if ((track_index > 0 && track.offset_samples < previous_track_offset)
+            if ((track_index > 0 && track.offset_samples <= previous_track_offset)
                 || (parsed.is_cd && track.offset_samples % 588U != 0)) {
                 result.diagnostic = parsed.is_cd
                     ? "A CD-DA CUESHEET track offset is out of order or not aligned to 588 samples."
@@ -215,7 +217,7 @@ CuesheetParseResult parse_cuesheet_block(
                 if (!all_zero(std::span<const std::uint8_t>(index_bytes + 9, 3)) ||
                     !index_numbers.insert(entry.number).second ||
                     (index > 0 && (entry.offset_samples < previous_index_offset
-                        || entry.number <= previous_index_number))) {
+                        || entry.number != static_cast<std::uint8_t>(previous_index_number + 1)))) {
                     result.diagnostic = "A FLAC CUESHEET index point is invalid or out of order.";
                     return result;
                 }
@@ -321,6 +323,13 @@ CuesheetReadResult read_embedded_cuesheet(
         const bool is_last = (header[0] & 0x80U) != 0;
         const std::uint8_t type = header[0] & 0x7fU;
         const std::uint32_t length = read_be24(header.data() + 1);
+        if (type == 127) {
+            result.status = CuesheetReadStatus::MalformedFlac;
+            result.win32_error = ERROR_BAD_FORMAT;
+            result.diagnostic = "The FLAC metadata block uses the reserved block type 127.";
+            ::CloseHandle(file);
+            return result;
+        }
         const std::uint64_t payload_offset = cursor + header.size();
         if (payload_offset > static_cast<std::uint64_t>(file_size.QuadPart) ||
             length > static_cast<std::uint64_t>(file_size.QuadPart) - payload_offset) {
