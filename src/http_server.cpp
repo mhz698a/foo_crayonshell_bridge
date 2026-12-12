@@ -215,7 +215,8 @@ std::string error_json(std::string_view code,
 }
 
 bool is_allowed_preflight_method(std::string_view method) noexcept {
-    return method == "GET" || method == "PATCH" || method == "DELETE";
+    return method == "GET" || method == "POST" ||
+           method == "PATCH" || method == "DELETE";
 }
 
 bool validate_preflight_headers(std::string_view value) {
@@ -932,7 +933,7 @@ struct HttpServer::Impl {
             }
 
             if (preflight) {
-                response += "Access-Control-Allow-Methods: GET, PATCH, DELETE\r\n";
+                response += "Access-Control-Allow-Methods: GET, POST, PATCH, DELETE\r\n";
                 response += "Access-Control-Allow-Headers: Authorization, Content-Type\r\n";
                 response += "Access-Control-Max-Age: 300\r\n";
             }

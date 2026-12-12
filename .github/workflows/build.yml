@@ -5,11 +5,13 @@ on:
     branches:
       - main
       - "feature/**"
+      - "feat/**"
     tags:
       - "v*"
   pull_request:
     branches:
       - main
+      - "feat/**"
   workflow_dispatch:
 
 permissions:
