@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cwctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
