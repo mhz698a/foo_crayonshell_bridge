@@ -65,6 +65,17 @@ void test_invalid_escape_is_rejected() {
     expect(!parsed, "unknown JSON escape must be rejected");
 }
 
+
+void test_embedded_nul_is_rejected() {
+    std::wstring path;
+    craybridge::api::ToolVerificationJsonError error{};
+    const bool parsed = craybridge::api::parse_tool_verification_json(
+        R"({"executablePath":"C:\\Tools\\meta\u0000flac.exe"})", path, error);
+    expect(!parsed, "embedded NUL in executable path must be rejected");
+    expect(error == craybridge::api::ToolVerificationJsonError::InvalidExecutablePath,
+           "embedded NUL must report invalid executable path");
+}
+
 } // namespace
 
 int run_tool_verification_json_tests() {
@@ -73,6 +84,7 @@ int run_tool_verification_json_tests() {
     test_empty_object_reports_missing_path();
     test_extra_fields_are_rejected();
     test_invalid_escape_is_rejected();
+    test_embedded_nul_is_rejected();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " tool verification JSON test(s) failed.\n";
