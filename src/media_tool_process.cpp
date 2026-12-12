@@ -411,7 +411,7 @@ bool capture_version_output(
         nullptr,
         TRUE,
         EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW |
-            CREATE_UNICODE_ENVIRONMENT,
+            CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
         nullptr,
         nullptr,
         &startup.StartupInfo,
@@ -424,6 +424,29 @@ bool capture_version_output(
 
     if (!created) {
         error = create_error;
+        ::CloseHandle(process_job);
+        ::CloseHandle(read_pipe);
+        return false;
+    }
+
+    if (!::AssignProcessToJobObject(process_job, process.hProcess)) {
+        error = ::GetLastError();
+        ::TerminateProcess(process.hProcess, error);
+        ::WaitForSingleObject(process.hProcess, 2000);
+        ::CloseHandle(process.hThread);
+        ::CloseHandle(process.hProcess);
+        ::CloseHandle(process_job);
+        ::CloseHandle(read_pipe);
+        return false;
+    }
+
+    if (::ResumeThread(process.hThread) == static_cast<DWORD>(-1)) {
+        error = ::GetLastError();
+        ::TerminateJobObject(process_job, error);
+        ::WaitForSingleObject(process.hProcess, 2000);
+        ::CloseHandle(process.hThread);
+        ::CloseHandle(process.hProcess);
+        ::CloseHandle(process_job);
         ::CloseHandle(read_pipe);
         return false;
     }
