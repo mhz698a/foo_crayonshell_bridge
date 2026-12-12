@@ -30,6 +30,15 @@ struct FlacCuesheetExportResult {
     bool output_truncated = false;
 };
 
+struct FlacCuesheetImportResult {
+    bool success = false;
+    std::string error_code;
+    std::string diagnostic;
+    std::uint32_t exit_code = 0;
+    std::uint32_t win32_error = 0;
+    bool has_exit_code = false;
+};
+
 struct ToolVerificationResult {
     bool success = false;
     std::string error_code;
@@ -55,5 +64,13 @@ struct ToolVerificationResult {
 [[nodiscard]] FlacCuesheetExportResult export_flac_cuesheet(
     std::wstring_view verified_metaflac_path,
     std::wstring_view playlist_resolved_flac_path) noexcept;
+
+// Imports a validated CD-DA CUESHEET into a same-volume temporary FLAC copy.
+// The command is fixed and explicitly disables automatic CUESHEET seekpoint
+// insertion so an edit cannot silently rewrite the existing SEEKTABLE.
+[[nodiscard]] FlacCuesheetImportResult import_flac_cuesheet_to_temporary_file(
+    std::wstring_view verified_metaflac_path,
+    std::wstring_view temporary_flac_path,
+    std::wstring_view temporary_cuesheet_path) noexcept;
 
 } // namespace craybridge::tools
