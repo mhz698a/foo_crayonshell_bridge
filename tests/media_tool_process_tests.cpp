@@ -72,6 +72,47 @@ std::wstring current_executable_path() {
         : std::wstring{};
 }
 
+
+void test_version_probe_output_is_bounded_and_drained() {
+    const auto path = current_executable_path();
+    expect(!path.empty(), "test executable path must be available for output cap test");
+    if (path.empty()) return;
+
+    expect(::SetEnvironmentVariableW(
+               L"CRAYONSHELL_TEST_VERSION_OUTPUT_BYTES", L"80000") != FALSE,
+           "large child output fixture must be configured");
+    const auto result = craybridge::tools::verify_tool_executable(
+        craybridge::tools::ToolId::Metaflac, path);
+    ::SetEnvironmentVariableW(L"CRAYONSHELL_TEST_VERSION_OUTPUT_BYTES", nullptr);
+
+    expect(result.success,
+           "large but valid version output must still verify successfully");
+    expect(result.version == "1.2.3",
+           "version must be parsed from the beginning of bounded output");
+    expect(result.output_truncated,
+           "output beyond the 64 KiB capture limit must be reported as truncated");
+}
+
+void test_version_probe_times_out_and_terminates_child() {
+    const auto path = current_executable_path();
+    expect(!path.empty(), "test executable path must be available for timeout test");
+    if (path.empty()) return;
+
+    expect(::SetEnvironmentVariableW(
+               L"CRAYONSHELL_TEST_VERSION_DELAY_MS", L"9000") != FALSE,
+           "slow child fixture must be configured");
+    const auto result = craybridge::tools::verify_tool_executable(
+        craybridge::tools::ToolId::Metaflac, path);
+    ::SetEnvironmentVariableW(L"CRAYONSHELL_TEST_VERSION_DELAY_MS", nullptr);
+
+    expect(!result.success,
+           "version probe exceeding eight seconds must fail");
+    expect(result.error_code == "TOOL_VERSION_TIMEOUT",
+           "slow version probe must report its stable timeout code");
+    expect(result.has_exit_code && result.exit_code == ERROR_TIMEOUT,
+           "timed-out child process must report the timeout exit marker");
+}
+
 void test_version_probe_launches_and_validates_identity() {
     const auto path = current_executable_path();
     expect(!path.empty(), "test executable path must be resolvable");
@@ -101,6 +142,8 @@ int run_media_tool_process_tests() {
     test_tool_allowlist();
     test_tool_id_names_are_stable();
     test_version_probe_launches_and_validates_identity();
+    test_version_probe_output_is_bounded_and_drained();
+    test_version_probe_times_out_and_terminates_child();
     test_relative_path_is_rejected_before_process_start();
 
     if (g_failures != 0) {
