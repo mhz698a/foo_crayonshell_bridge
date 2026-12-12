@@ -661,7 +661,9 @@ http::HttpResponse ApiController::health() const {
         "\"writeChangeTime\":false,"
         "\"metadbRefresh\":false,"
         "\"readPhysicalVolumeIdentity\":true,"
-        "\"readMp3Id3Chapters\":true"
+        "\"readMp3Id3Chapters\":true,"
+        "\"verifyExternalTools\":true,"
+        "\"managedMediaToolJobs\":true"
         "}}}";
 
     return {200, std::move(body)};
