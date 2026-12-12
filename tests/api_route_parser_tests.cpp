@@ -77,6 +77,29 @@ void test_playlist_chapter_routes() {
     }
 }
 
+
+void test_playlist_flac_cuesheet_routes() {
+    craybridge::api::PlaylistTimestampRoute route{};
+    expect(craybridge::api::parse_playlist_flac_cuesheet_route(
+               "/api/v1/playlists/2/items/41/flac-cuesheet", route),
+           "canonical FLAC CUESHEET route must parse");
+    expect(route.playlist_index == 2 && route.item_index == 41,
+           "FLAC CUESHEET route must retain the playlist coordinates");
+
+    const std::string_view invalid[] = {
+        "/api/v1/playlists/2/items/41/flac-cuesheet?x=1",
+        "/api/v1/playlists/-1/items/41/flac-cuesheet",
+        "/api/v1/playlists/2/items/-1/flac-cuesheet",
+        "/api/v1/playlists/2/items/41/flac-cuesheet/extra",
+        "/api/v1/playlists/2/items/41/chapters",
+        "/api/v1/playlists/18446744073709551616/items/41/flac-cuesheet"
+    };
+    for (const auto value : invalid) {
+        expect(!craybridge::api::parse_playlist_flac_cuesheet_route(value, route),
+               "malformed FLAC CUESHEET route must fail");
+    }
+}
+
 void test_job_routes() {
     std::string_view id;
     expect(craybridge::api::parse_timestamp_job_route(
@@ -157,6 +180,7 @@ int run_api_route_parser_tests() {
     test_playlist_timestamp_routes();
     test_playlist_volume_routes();
     test_playlist_chapter_routes();
+    test_playlist_flac_cuesheet_routes();
     test_job_routes();
     test_media_tool_routes();
 
