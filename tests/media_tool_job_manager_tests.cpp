@@ -1,0 +1,89 @@
+#include "../src/media_tool_job_manager.h"
+
+#include <chrono>
+#include <iostream>
+#include <string>
+#include <thread>
+
+namespace {
+
+int g_failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        ++g_failures;
+        std::cerr << "FAILED: " << message << '\n';
+    }
+}
+
+void test_verification_job_reports_invalid_path() {
+    craybridge::api::MediaToolJobManager manager;
+    expect(manager.start(), "media tool job manager must start");
+
+    const auto tools = manager.verified_tools();
+    expect(tools.size() == 4,
+           "registry must expose exactly the four supported tool types");
+
+    std::string job_id;
+    const auto submitted = manager.submit_verification(
+        craybridge::tools::ToolId::Metaflac,
+        L"metaflac.exe",
+        job_id);
+    expect(submitted == craybridge::api::MediaToolJobSubmitStatus::Accepted,
+           "verification request must be queued");
+    expect(job_id.size() == 32,
+           "verification job must return a 128-bit opaque ID");
+
+    if (submitted == craybridge::api::MediaToolJobSubmitStatus::Accepted) {
+        craybridge::api::MediaToolJobSnapshot snapshot{};
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(3);
+
+        bool found = false;
+        while (std::chrono::steady_clock::now() < deadline) {
+            found = manager.query(job_id, snapshot);
+            if (found && snapshot.status != "queued" &&
+                snapshot.status != "running") {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        expect(found, "verification job must be queryable");
+        expect(snapshot.status == "failed",
+               "invalid executable path must fail without spawning a process");
+        expect(snapshot.has_result,
+               "terminal verification job must expose a result");
+        expect(snapshot.error_code == "TOOL_PATH_INVALID",
+               "verification job must preserve validation error code");
+        expect(manager.cancel(job_id) ==
+                   craybridge::api::MediaToolJobCancelStatus::AlreadyCompleted,
+               "terminal verification job must not be cancellable");
+    }
+
+    manager.stop();
+}
+
+void test_unknown_job_is_not_cancellable() {
+    craybridge::api::MediaToolJobManager manager;
+    expect(manager.start(), "media tool job manager must start for cancellation test");
+    expect(manager.cancel("00000000000000000000000000000000") ==
+               craybridge::api::MediaToolJobCancelStatus::NotFound,
+           "unknown media tool job must not be cancellable");
+    manager.stop();
+}
+
+} // namespace
+
+int run_media_tool_job_manager_tests() {
+    test_verification_job_reports_invalid_path();
+    test_unknown_job_is_not_cancellable();
+
+    if (g_failures != 0) {
+        std::cerr << g_failures << " media tool job test(s) failed.\n";
+        return 1;
+    }
+
+    std::cout << "All media tool job manager tests passed.\n";
+    return 0;
+}
