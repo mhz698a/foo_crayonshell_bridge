@@ -74,14 +74,19 @@ bool generate_job_id(std::string& output) noexcept {
 
 struct MediaToolJobManager::Impl {
     struct Job {
+        enum class Kind { VerifyTool, EditFlacCuesheet };
         std::string id;
+        Kind kind = Kind::VerifyTool;
         tools::ToolId tool = tools::ToolId::Metaflac;
         std::wstring executable_path;
+        std::wstring media_path;
+        std::string cuesheet_text;
         InternalJobState state = InternalJobState::Queued;
         std::string phase = "queued";
         std::uint64_t sequence = 0;
         std::uint64_t tool_epoch = 0;
-        tools::ToolVerificationResult result;
+        tools::ToolVerificationResult verification_result;
+        flac::CuesheetWriteResult cuesheet_write_result;
         bool has_result = false;
     };
 
@@ -138,15 +143,17 @@ struct MediaToolJobManager::Impl {
                 job = found->second;
                 if (job->state != InternalJobState::Queued) continue;
                 job->state = InternalJobState::Running;
-                job->phase = "probing-version";
+                job->phase = job->kind == Job::Kind::VerifyTool
+                    ? "probing-version"
+                    : "preparing-flac-cuesheet";
             }
 
-            auto result = tools::verify_tool_executable(
-                job->tool, job->executable_path);
+            if (job->kind == Job::Kind::VerifyTool) {
+                auto result = tools::verify_tool_executable(
+                    job->tool, job->executable_path);
 
-            {
                 std::lock_guard<std::mutex> lock(mutex);
-                job->result = std::move(result);
+                job->verification_result = std::move(result);
                 job->has_result = true;
                 const auto key = std::string(tools::tool_id_name(job->tool));
                 const auto epoch = tool_epochs.find(key);
@@ -156,13 +163,13 @@ struct MediaToolJobManager::Impl {
                 if (!current) {
                     job->state = InternalJobState::Superseded;
                     job->phase = "superseded";
-                } else if (job->result.success) {
+                } else if (job->verification_result.success) {
                     job->state = InternalJobState::Succeeded;
                     job->phase = "verified";
                     registered_tools[key] = RegisteredTool{
-                        job->result.normalized_executable_path,
-                        job->result.version,
-                        job->result.architecture,
+                        job->verification_result.normalized_executable_path,
+                        job->verification_result.version,
+                        job->verification_result.architecture,
                         job->tool_epoch
                     };
                 } else {
@@ -170,6 +177,23 @@ struct MediaToolJobManager::Impl {
                     job->phase = "failed";
                     registered_tools.erase(key);
                 }
+            } else {
+                auto result = flac::write_cd_da_cuesheet_transaction(
+                    job->executable_path,
+                    job->media_path,
+                    job->cuesheet_text);
+
+                std::lock_guard<std::mutex> lock(mutex);
+                job->cuesheet_write_result = std::move(result);
+                job->has_result = true;
+                job->state = job->cuesheet_write_result.success
+                    ? InternalJobState::Succeeded
+                    : InternalJobState::Failed;
+                job->phase = job->cuesheet_write_result.success
+                    ? "committed"
+                    : job->cuesheet_write_result.rollback_attempted
+                        ? "rolled-back"
+                        : "failed";
             }
         }
     }
@@ -289,6 +313,68 @@ MediaToolJobSubmitStatus MediaToolJobManager::submit_verification(
     }
 }
 
+
+MediaToolJobSubmitStatus MediaToolJobManager::submit_flac_cuesheet_edit(
+    std::wstring playlist_resolved_flac_path,
+    std::string proposed_cuesheet_utf8,
+    std::string& job_id) noexcept {
+    if (!impl_) return MediaToolJobSubmitStatus::InternalError;
+    if (playlist_resolved_flac_path.empty() ||
+        proposed_cuesheet_utf8.empty() ||
+        proposed_cuesheet_utf8.size() > 16 * 1024) {
+        return MediaToolJobSubmitStatus::InvalidInput;
+    }
+
+    std::string identifier;
+    if (!generate_job_id(identifier)) {
+        return MediaToolJobSubmitStatus::IdentifierFailure;
+    }
+
+    try {
+        auto job = std::make_shared<Impl::Job>();
+        job->id = identifier;
+        job->kind = Impl::Job::Kind::EditFlacCuesheet;
+        job->tool = tools::ToolId::Metaflac;
+        job->media_path = std::move(playlist_resolved_flac_path);
+        job->cuesheet_text = std::move(proposed_cuesheet_utf8);
+
+        std::lock_guard<std::mutex> lock(impl_->mutex);
+        if (!impl_->started || impl_->stopping) {
+            return MediaToolJobSubmitStatus::ServiceStopping;
+        }
+
+        const auto registered = impl_->registered_tools.find("metaflac");
+        if (registered == impl_->registered_tools.end() ||
+            registered->second.executable_path.empty()) {
+            return MediaToolJobSubmitStatus::ToolNotVerified;
+        }
+        if (impl_->queue.size() >= kQueueCapacity) {
+            return MediaToolJobSubmitStatus::QueueFull;
+        }
+
+        impl_->prune_completed_locked();
+        if (impl_->jobs.size() >= kMaximumRetainedJobs) {
+            return MediaToolJobSubmitStatus::InternalError;
+        }
+
+        job->executable_path = registered->second.executable_path;
+        job->sequence = impl_->next_sequence++;
+        impl_->jobs.emplace(identifier, job);
+        try {
+            impl_->queue.push_back(identifier);
+        } catch (...) {
+            impl_->jobs.erase(identifier);
+            throw;
+        }
+
+        job_id = identifier;
+        impl_->condition.notify_one();
+        return MediaToolJobSubmitStatus::Accepted;
+    } catch (...) {
+        return MediaToolJobSubmitStatus::InternalError;
+    }
+}
+
 bool MediaToolJobManager::query(
     std::string_view job_id,
     MediaToolJobSnapshot& output) const noexcept {
@@ -302,21 +388,36 @@ bool MediaToolJobManager::query(
         const auto& job = *found->second;
         output.id = job.id;
         output.tool_id = std::string(tools::tool_id_name(job.tool));
+        output.operation = job.kind == Impl::Job::Kind::VerifyTool
+            ? "verify-tool"
+            : "edit-flac-cuesheet";
         output.status = state_name(job.state);
         output.phase = job.phase;
         output.has_result = job.has_result;
 
-        if (job.has_result) {
-            output.success = job.result.success &&
+        if (job.has_result && job.kind == Impl::Job::Kind::VerifyTool) {
+            output.success = job.verification_result.success &&
                              job.state == InternalJobState::Succeeded;
-            output.error_code = job.result.error_code;
-            output.version = job.result.version;
-            output.architecture = job.result.architecture;
-            output.diagnostic = job.result.diagnostic;
-            output.exit_code = job.result.exit_code;
-            output.win32_error = job.result.win32_error;
-            output.has_exit_code = job.result.has_exit_code;
-            output.output_truncated = job.result.output_truncated;
+            output.error_code = job.verification_result.error_code;
+            output.version = job.verification_result.version;
+            output.architecture = job.verification_result.architecture;
+            output.diagnostic = job.verification_result.diagnostic;
+            output.exit_code = job.verification_result.exit_code;
+            output.win32_error = job.verification_result.win32_error;
+            output.has_exit_code = job.verification_result.has_exit_code;
+            output.output_truncated = job.verification_result.output_truncated;
+        } else if (job.has_result) {
+            output.success = job.cuesheet_write_result.success &&
+                             job.state == InternalJobState::Succeeded;
+            output.error_code = job.cuesheet_write_result.error_code;
+            output.diagnostic = job.cuesheet_write_result.diagnostic;
+            output.win32_error = job.cuesheet_write_result.win32_error;
+            output.rollback_attempted =
+                job.cuesheet_write_result.rollback_attempted;
+            output.rollback_succeeded =
+                job.cuesheet_write_result.rollback_succeeded;
+            output.recovery_file_retained =
+                job.cuesheet_write_result.recovery_file_retained;
         }
         return true;
     } catch (...) {
