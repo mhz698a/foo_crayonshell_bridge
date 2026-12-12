@@ -1,4 +1,5 @@
 #include <iostream>
+#include <string_view>
 
 int run_file_creation_time_tests();
 int run_http_request_parser_tests();
@@ -13,7 +14,11 @@ int run_tool_verification_json_tests();
 int run_media_tool_process_tests();
 int run_media_tool_job_manager_tests();
 
-int wmain() {
+int wmain(int argc, wchar_t* argv[]) {
+    if (argc == 2 && std::wstring_view(argv[1]) == L"--version") {
+        std::cout << "metaflac 1.2.3\\n";
+        return 0;
+    }
     const int timestampResult = run_file_creation_time_tests();
     const int parserResult = run_http_request_parser_tests();
     const int serverResult = run_http_server_tests();
