@@ -100,7 +100,7 @@ IdentityResult query_directory_volume_identity_utf8(
             return result;
         }
 
-        std::wstring path(static_cast<std::size_t>(required), L'\\0');
+        std::wstring path(static_cast<std::size_t>(required), L'\0');
         if (::MultiByteToWideChar(
                 CP_UTF8, MB_ERR_INVALID_CHARS,
                 native_path_utf8.data(),
