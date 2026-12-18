@@ -925,7 +925,7 @@ http::HttpResponse ApiController::read_playlist_volume_identity(
         "{\"success\":true,\"data\":{\"playlistIndex\":" +
         std::to_string(playlist_index) +
         ",\"itemIndex\":" + std::to_string(item_index) +
-        identity.volume_identity + "\"}}"};
+        ",\"volumeIdentity\":" + json_quote(identity.volume_identity) + "}}";
     return {200, std::move(body)};
 }
 
@@ -970,8 +970,8 @@ http::HttpResponse ApiController::read_filesystem_volume_identity(
     // Only the opaque volume GUID is returned. The caller-supplied directory
     // path is neither echoed nor retained by the Bridge.
     return {200,
-        "{\"success\":true,\"data\":{\"volumeIdentity\":\"" +
-        identity.volume_identity + "\"}}";
+        "{\"success\":true,\"data\":{\"volumeIdentity\":" +
+        json_quote(identity.volume_identity) + "}}"};
 }
 
 http::HttpResponse ApiController::read_playlist_chapters(
