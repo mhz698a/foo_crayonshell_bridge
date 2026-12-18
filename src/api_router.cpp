@@ -532,7 +532,7 @@ http::HttpResponse ApiController::handle(
         std::string filesystem_volume_path;
         const bool is_filesystem_volume_route =
             parse_filesystem_volume_route(request.target, filesystem_volume_path);
-                PlaylistTimestampRoute chapter_route{};
+        PlaylistTimestampRoute chapter_route{};
         const bool is_chapter_route =
             parse_playlist_chapters_route(request.target, chapter_route);
         PlaylistTimestampRoute flac_cuesheet_route{};
@@ -658,6 +658,7 @@ http::HttpResponse ApiController::health() const {
         "\"writeChangeTime\":false,"
         "\"metadbRefresh\":false,"
         "\"readPhysicalVolumeIdentity\":true,"
+        "\"readConfiguredDirectoryVolumeIdentity\":true,"
         "\"readMp3Id3Chapters\":true,"
         "\"readFlacEmbeddedCuesheet\":true,"
         "\"verifyExternalTools\":true,"
