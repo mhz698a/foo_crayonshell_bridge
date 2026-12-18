@@ -529,6 +529,9 @@ http::HttpResponse ApiController::handle(
         PlaylistTimestampRoute volume_route{};
         const bool is_volume_route =
             parse_playlist_volume_route(request.target, volume_route);
+        std::string filesystem_volume_path;
+        const bool is_filesystem_volume_route =
+            parse_filesystem_volume_route(request.target, filesystem_volume_path);
         PlaylistTimestampRoute chapter_route{};
         const bool is_chapter_route =
             parse_playlist_chapters_route(request.target, chapter_route);
@@ -574,6 +577,10 @@ http::HttpResponse ApiController::handle(
             return read_playlist_volume_identity(
                 volume_route.playlist_index,
                 volume_route.item_index);
+        }
+
+        if (request.method == "GET" && is_filesystem_volume_route) {
+            return read_filesystem_volume_identity(filesystem_volume_path);
         }
 
         if (request.method == "GET" && is_chapter_route) {
@@ -651,6 +658,7 @@ http::HttpResponse ApiController::health() const {
         "\"writeChangeTime\":false,"
         "\"metadbRefresh\":false,"
         "\"readPhysicalVolumeIdentity\":true,"
+        "\"readConfiguredDirectoryVolumeIdentity\":true,"
         "\"readMp3Id3Chapters\":true,"
         "\"readFlacEmbeddedCuesheet\":true,"
         "\"verifyExternalTools\":true,"
@@ -917,8 +925,53 @@ http::HttpResponse ApiController::read_playlist_volume_identity(
         "{\"success\":true,\"data\":{\"playlistIndex\":" +
         std::to_string(playlist_index) +
         ",\"itemIndex\":" + std::to_string(item_index) +
-        ",\"volumeIdentity\":\"" + identity.volume_identity + "\"}}";
+        ",\"volumeIdentity\":" + json_quote(identity.volume_identity) + "}}";
     return {200, std::move(body)};
+}
+
+http::HttpResponse ApiController::read_filesystem_volume_identity(
+    std::string_view native_path_utf8) const {
+    const auto identity =
+        volume::query_directory_volume_identity_utf8(native_path_utf8);
+    if (!identity.success) {
+        unsigned int status = 422;
+        std::string_view code = "VOLUME_IDENTITY_UNAVAILABLE";
+        std::string_view message =
+            "Windows could not provide a stable volume GUID for the configured directory.";
+
+        if (identity.win32_error == ERROR_FILE_NOT_FOUND ||
+            identity.win32_error == ERROR_PATH_NOT_FOUND) {
+            status = 404;
+            code = "DIRECTORY_NOT_FOUND";
+            message = "The configured recycle directory was not found.";
+        } else if (identity.win32_error == ERROR_ACCESS_DENIED) {
+            status = 403;
+            code = "DIRECTORY_ACCESS_DENIED";
+            message = "Windows denied access to the configured recycle directory.";
+        } else if (identity.win32_error == ERROR_DIRECTORY) {
+            status = 422;
+            code = "PATH_IS_NOT_DIRECTORY";
+            message = "The configured recycle path is not a directory.";
+        } else if (identity.win32_error == ERROR_INVALID_NAME) {
+            status = 400;
+            code = "INVALID_DIRECTORY_PATH";
+            message = "The configured recycle directory path is invalid.";
+        }
+
+        std::string body =
+            "{\"success\":false,\"error\":{\"code\":\"" +
+            std::string(code) + "\",\"message\":\"" +
+            std::string(message) + "\",\"win32Error\":";
+        body += std::to_string(identity.win32_error);
+        body += "}}";
+        return {status, std::move(body)};
+    }
+
+    // Only the opaque volume GUID is returned. The caller-supplied directory
+    // path is neither echoed nor retained by the Bridge.
+    return {200,
+        "{\"success\":true,\"data\":{\"volumeIdentity\":" +
+        json_quote(identity.volume_identity) + "}}"};
 }
 
 http::HttpResponse ApiController::read_playlist_chapters(

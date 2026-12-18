@@ -1,6 +1,7 @@
 #include "volume_identity.h"
 
 #include <array>
+#include <climits>
 #include <string>
 
 namespace craybridge::volume {
@@ -73,6 +74,66 @@ IdentityResult query_volume_identity(std::wstring_view native_path) noexcept {
         return result;
     } catch (...) {
         result.volume_identity.clear();
+        result.win32_error = ERROR_GEN_FAILURE;
+        return result;
+    }
+}
+
+
+IdentityResult query_directory_volume_identity_utf8(
+    std::string_view native_path_utf8) noexcept {
+    IdentityResult result{};
+    if (native_path_utf8.empty()
+        || native_path_utf8.size() > static_cast<std::size_t>(INT_MAX)) {
+        result.win32_error = ERROR_INVALID_NAME;
+        return result;
+    }
+
+    try {
+        const int required = ::MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS,
+            native_path_utf8.data(),
+            static_cast<int>(native_path_utf8.size()),
+            nullptr, 0);
+        if (required <= 0) {
+            result.win32_error = ::GetLastError();
+            return result;
+        }
+
+        std::wstring path(static_cast<std::size_t>(required), L'\0');
+        if (::MultiByteToWideChar(
+                CP_UTF8, MB_ERR_INVALID_CHARS,
+                native_path_utf8.data(),
+                static_cast<int>(native_path_utf8.size()),
+                path.data(), required) != required) {
+            result.win32_error = ::GetLastError();
+            return result;
+        }
+
+        const bool drive_path = path.size() >= 3
+            && ((path[0] >= L'A' && path[0] <= L'Z')
+                || (path[0] >= L'a' && path[0] <= L'z'))
+            && path[1] == L':'
+            && (path[2] == L'\\' || path[2] == L'/');
+        const bool unc_path = path.size() >= 5
+            && path[0] == L'\\' && path[1] == L'\\';
+        if (!drive_path && !unc_path) {
+            result.win32_error = ERROR_INVALID_NAME;
+            return result;
+        }
+
+        const DWORD attributes = ::GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            result.win32_error = ::GetLastError();
+            return result;
+        }
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            result.win32_error = ERROR_DIRECTORY;
+            return result;
+        }
+
+        return query_volume_identity(path);
+    } catch (...) {
         result.win32_error = ERROR_GEN_FAILURE;
         return result;
     }

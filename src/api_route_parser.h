@@ -4,6 +4,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -103,6 +104,60 @@ inline bool is_lower_hex_job_id(std::string_view value) noexcept {
 
     output = parsed;
     return true;
+}
+
+// Accepts one URL-encoded absolute Windows directory path and returns it
+// only to the in-process router. The API response never serializes the path.
+[[nodiscard]] inline bool parse_filesystem_volume_route(
+    std::string_view target,
+    std::string& native_path_utf8) noexcept {
+    native_path_utf8.clear();
+    constexpr std::string_view prefix =
+        "/api/v1/filesystem/volume?path=";
+    if (!target.starts_with(prefix)) return false;
+    target.remove_prefix(prefix.size());
+    if (target.empty() || target.find('&') != std::string_view::npos) {
+        return false;
+    }
+
+    const auto hex_value = [](char value) noexcept -> int {
+        if (value >= '0' && value <= '9') return value - '0';
+        if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+        if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+        return -1;
+    };
+
+    try {
+        std::string decoded;
+        decoded.reserve(target.size());
+        for (std::size_t index = 0; index < target.size(); ++index) {
+            unsigned char value = static_cast<unsigned char>(target[index]);
+            if (value == '%') {
+                if (index + 2 >= target.size()) return false;
+                const int high = hex_value(target[index + 1]);
+                const int low = hex_value(target[index + 2]);
+                if (high < 0 || low < 0) return false;
+                value = static_cast<unsigned char>((high << 4) | low);
+                index += 2;
+            }
+            if (value == 0 || value < 0x20 || value == 0x7f) return false;
+            decoded.push_back(static_cast<char>(value));
+        }
+
+        const bool drive_path = decoded.size() >= 3
+            && ((decoded[0] >= 'A' && decoded[0] <= 'Z')
+                || (decoded[0] >= 'a' && decoded[0] <= 'z'))
+            && decoded[1] == ':'
+            && (decoded[2] == '\\' || decoded[2] == '/');
+        const bool unc_path = decoded.size() >= 5
+            && decoded[0] == '\\' && decoded[1] == '\\';
+        if (!drive_path && !unc_path) return false;
+
+        native_path_utf8 = decoded;
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 // Read-only ID3v2 chapter discovery for an existing MP3 playlist row.

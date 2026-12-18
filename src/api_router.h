@@ -37,6 +37,8 @@ private:
     [[nodiscard]] http::HttpResponse read_playlist_volume_identity(
         std::uint64_t playlist_index,
         std::uint64_t item_index) const;
+    [[nodiscard]] http::HttpResponse read_filesystem_volume_identity(
+        std::string_view native_path_utf8) const;
     [[nodiscard]] http::HttpResponse read_playlist_chapters(
         std::uint64_t playlist_index,
         std::uint64_t item_index) const;

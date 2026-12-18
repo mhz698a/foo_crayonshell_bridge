@@ -9,7 +9,7 @@ This contract describes the implemented local API. All routes are served from th
 - Every route requires Authorization: Bearer <instance-token>.
 - Exact production WebView2 origin or explicitly enabled Vite development origin only.
 - The listener binds exclusively to 127.0.0.1.
-- No arbitrary filesystem paths, token query parameters or unauthenticated service descriptor endpoint.
+- No arbitrary filesystem reads or mutations, token query parameters or unauthenticated service descriptor endpoint. The read-only directory-volume endpoint accepts an absolute directory path and returns only its opaque volume GUID.
 
 ## Common response envelope
 
@@ -54,6 +54,7 @@ Returns protocol/component version, service uptime and implemented capability fl
           "writeChangeTime": false,
           "metadbRefresh": false,
           "readPhysicalVolumeIdentity": true,
+          "readConfiguredDirectoryVolumeIdentity": true,
           "readMp3Id3Chapters": true
         }
       }
@@ -78,7 +79,22 @@ The route accepts only playlist and item indices. The Bridge resolves the item t
 
 The GUID identifies the filesystem volume, not a drive letter or mount-point name. Different drive letters or mount points for the same volume produce the same identity. Providers that cannot supply a stable volume GUID are rejected with 422 VOLUME_IDENTITY_UNAVAILABLE. Callers must treat that response as unsafe to move; they must not fall back to comparing drive letters.
 
-The endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to compare the volume identities of the source and destination playlist items before moving a file.
+This playlist endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to resolve each source file's volume identity. The configured destination directory is checked separately by the read-only filesystem volume endpoint below.
+
+## GET /filesystem/volume?path=<url-encoded-absolute-directory>
+
+Returns the opaque Windows volume GUID for the configured recycle directory:
+
+    {
+      "success": true,
+      "data": {
+        "volumeIdentity": "a1b2c3d4-e5f6-7890-abcd-ef0123456789"
+      }
+    }
+
+The endpoint accepts exactly one URL-encoded absolute drive or UNC directory path. The directory must exist and be accessible. The Bridge validates the path, resolves its volume with the Windows volume APIs, and returns only the lower-case GUID; it never echoes or retains the supplied path. It does not read file contents or perform filesystem mutations.
+
+CrayonShell compares this GUID with the GUID returned for each selected playlist file before calling the same-volume move API. A mismatch or unavailable GUID blocks the entire operation; drive-letter comparison and cross-volume copy/delete fallbacks are not permitted.
 
 ## GET /playlists/{playlistIndex}/items/{itemIndex}/chapters
 
