@@ -1,6 +1,7 @@
 #include "volume_identity.h"
 
 #include <array>
+#include <climits>
 #include <string>
 
 namespace craybridge::volume {
@@ -113,9 +114,9 @@ IdentityResult query_directory_volume_identity_utf8(
             && ((path[0] >= L'A' && path[0] <= L'Z')
                 || (path[0] >= L'a' && path[0] <= L'z'))
             && path[1] == L':'
-            && (path[2] == L'\\\\' || path[2] == L'/');
+            && (path[2] == L'\\' || path[2] == L'/');
         const bool unc_path = path.size() >= 5
-            && path[0] == L'\\\\' && path[1] == L'\\\\';
+            && path[0] == L'\\' && path[1] == L'\\';
         if (!drive_path && !unc_path) {
             result.win32_error = ERROR_INVALID_NAME;
             return result;
