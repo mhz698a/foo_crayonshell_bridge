@@ -56,7 +56,7 @@ void test_existing_directory_accepts_utf8_path() {
         expect(false, "WideCharToMultiByte must encode the temporary directory");
         return;
     }
-    std::string utf8_path(static_cast<std::size_t>(required), '\\0');
+    std::string utf8_path(static_cast<std::size_t>(required), '\0');
     if (::WideCharToMultiByte(
             CP_UTF8, 0, path.data(), -1,
             utf8_path.data(), required, nullptr, nullptr) != required) {
