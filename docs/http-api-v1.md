@@ -54,6 +54,7 @@ Returns protocol/component version, service uptime and implemented capability fl
           "writeChangeTime": false,
           "metadbRefresh": false,
           "readPhysicalVolumeIdentity": true,
+          "readConfiguredDirectoryVolumeIdentity": true,
           "readMp3Id3Chapters": true
         }
       }
@@ -78,7 +79,7 @@ The route accepts only playlist and item indices. The Bridge resolves the item t
 
 The GUID identifies the filesystem volume, not a drive letter or mount-point name. Different drive letters or mount points for the same volume produce the same identity. Providers that cannot supply a stable volume GUID are rejected with 422 VOLUME_IDENTITY_UNAVAILABLE. Callers must treat that response as unsafe to move; they must not fall back to comparing drive letters.
 
-The endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to compare the volume identities of the source and destination playlist items before moving a file.
+This playlist endpoint is read-only and never accepts a caller-supplied path. CrayonShell uses it to resolve each source file's volume identity. The configured destination directory is checked separately by the read-only filesystem volume endpoint below.
 
 ## GET /filesystem/volume?path=<url-encoded-absolute-directory>
 
