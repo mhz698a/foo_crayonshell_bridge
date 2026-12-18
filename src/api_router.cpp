@@ -925,7 +925,7 @@ http::HttpResponse ApiController::read_playlist_volume_identity(
         "{\"success\":true,\"data\":{\"playlistIndex\":" +
         std::to_string(playlist_index) +
         ",\"itemIndex\":" + std::to_string(item_index) +
-        ",\"volumeIdentity\":\"" + identity.volume_identity + "\"}}";
+        ",\"volumeIdentity\":\"" + identity.volume_identity + "\"}}"};
     return {200, std::move(body)};
 }
 
