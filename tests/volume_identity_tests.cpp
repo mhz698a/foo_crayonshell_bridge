@@ -41,6 +41,37 @@ void test_empty_path_is_rejected() {
            "failed volume query must not return an identity");
 }
 
+void test_existing_directory_accepts_utf8_path() {
+    std::array<wchar_t, MAX_PATH> path{};
+    const DWORD length = ::GetTempPathW(
+        static_cast<DWORD>(path.size()), path.data());
+    if (length == 0 || length >= static_cast<DWORD>(path.size())) {
+        expect(false, "GetTempPathW must return an existing directory");
+        return;
+    }
+
+    const int required = ::WideCharToMultiByte(
+        CP_UTF8, 0, path.data(), -1, nullptr, 0, nullptr, nullptr);
+    if (required <= 1) {
+        expect(false, "WideCharToMultiByte must encode the temporary directory");
+        return;
+    }
+    std::string utf8_path(static_cast<std::size_t>(required), '\\0');
+    if (::WideCharToMultiByte(
+            CP_UTF8, 0, path.data(), -1,
+            utf8_path.data(), required, nullptr, nullptr) != required) {
+        expect(false, "WideCharToMultiByte must encode the complete temporary directory");
+        return;
+    }
+    utf8_path.pop_back();
+
+    const auto result =
+        craybridge::volume::query_directory_volume_identity_utf8(utf8_path);
+    expect(result.success, "existing UTF-8 directory must expose a volume GUID");
+    expect(result.volume_identity.size() == 36,
+           "directory volume query must return a canonical GUID");
+}
+
 void test_existing_file_returns_stable_volume_guid() {
     std::array<wchar_t, MAX_PATH> path{};
     if (!create_temp_file(path)) return;
@@ -65,6 +96,7 @@ void test_existing_file_returns_stable_volume_guid() {
 
 int run_volume_identity_tests() {
     test_empty_path_is_rejected();
+    test_existing_directory_accepts_utf8_path();
     test_existing_file_returns_stable_volume_guid();
 
     if (g_failures != 0) {
