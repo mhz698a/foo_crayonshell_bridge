@@ -111,6 +111,7 @@ inline bool is_lower_hex_job_id(std::string_view value) noexcept {
 [[nodiscard]] inline bool parse_filesystem_volume_route(
     std::string_view target,
     std::string& native_path_utf8) noexcept {
+    native_path_utf8.clear();
     constexpr std::string_view prefix =
         "/api/v1/filesystem/volume?path=";
     if (!target.starts_with(prefix)) return false;
