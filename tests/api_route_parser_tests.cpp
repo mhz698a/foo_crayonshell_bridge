@@ -1,6 +1,7 @@
 #include "../src/api_route_parser.h"
 
 #include <iostream>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -52,6 +53,30 @@ void test_playlist_volume_routes() {
     for (const auto value : invalid) {
         expect(!craybridge::api::parse_playlist_volume_route(value, route),
                "noncanonical volume route must fail");
+    }
+}
+
+void test_filesystem_volume_route() {
+    std::string path;
+    expect(craybridge::api::parse_filesystem_volume_route(
+               "/api/v1/filesystem/volume?path=E%3A%5C%5CExclude%5C%5Cl_reallydeleted",
+               path),
+           "configured recycle directory volume route must parse");
+    expect(path == "E:\\Exclude\\l_reallydeleted",
+           "filesystem volume route must decode the configured Windows path");
+
+    const std::string_view invalid[] = {
+        "/api/v1/filesystem/volume",
+        "/api/v1/filesystem/volume?path=",
+        "/api/v1/filesystem/volume?path=relative",
+        "/api/v1/filesystem/volume?path=E%3A",
+        "/api/v1/filesystem/volume?path=E%3A%5CFolder&other=1",
+        "/api/v1/filesystem/volume?path=E%3A%5C%ZZ",
+        "/api/v1/filesystem/volume?path=E%3A%5CFolder%00"
+    };
+    for (const auto value : invalid) {
+        expect(!craybridge::api::parse_filesystem_volume_route(value, path),
+               "invalid filesystem volume route must fail");
     }
 }
 
@@ -179,6 +204,7 @@ void test_media_tool_routes() {
 int run_api_route_parser_tests() {
     test_playlist_timestamp_routes();
     test_playlist_volume_routes();
+    test_filesystem_volume_route();
     test_playlist_chapter_routes();
     test_playlist_flac_cuesheet_routes();
     test_job_routes();
