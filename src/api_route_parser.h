@@ -152,7 +152,7 @@ inline bool is_lower_hex_job_id(std::string_view value) noexcept {
             && decoded[0] == '\\' && decoded[1] == '\\';
         if (!drive_path && !unc_path) return false;
 
-        native_path_utf8 = std::move(decoded);
+        native_path_utf8 = decoded;
         return true;
     } catch (...) {
         return false;
