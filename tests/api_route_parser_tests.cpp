@@ -59,7 +59,7 @@ void test_playlist_volume_routes() {
 void test_filesystem_volume_route() {
     std::string path;
     expect(craybridge::api::parse_filesystem_volume_route(
-               "/api/v1/filesystem/volume?path=E%3A%5C%5CExclude%5C%5Cl_reallydeleted",
+               "/api/v1/filesystem/volume?path=E%3A%5CExclude%5Cl_reallydeleted",
                path),
            "configured recycle directory volume route must parse");
     expect(path == "E:\\Exclude\\l_reallydeleted",
